@@ -1,7 +1,9 @@
 // 战斗 HUD (DOM, 叠在画布上): 经验条、等级、血条、击杀、金币、时间与关卡进度、技能图标和等级、
 // Boss 血条、Boss 来袭警告、获得技能的提示、受伤红边、暂停按钮。
 // 每帧 update(state) 只在数值变化时才写 DOM。
-import { h, retrigger, fmtTime, skillIcon } from './dom.js';
+// 语言只能在车库里换 (那时没有对局), 所以对局中写进 DOM 的文字不用跟着语言重写; 固定的标签用 ht() 建, 会自动跟着变。
+import { h, ht, bindAttr, retrigger, fmtTime, skillIcon } from './dom.js';
+import { t } from '../i18n/index.js';
 
 export function createHud(ui, { SKILLS, onPause }) {
   const root = h('div', 'yk-hud');
@@ -19,7 +21,7 @@ export function createHud(ui, { SKILLS, onPause }) {
   root.appendChild(xp);
   const topLeft = h('div', 'yk-topleft');
   const level = h('div', 'yk-level');
-  level.appendChild(h('small', '', '等级'));
+  level.appendChild(ht('small', '', 'hud.level'));
   const levelNum = h('b', '', '1');
   levelNum.dataset.testid = 'hud-level';
   level.appendChild(levelNum);
@@ -33,7 +35,7 @@ export function createHud(ui, { SKILLS, onPause }) {
   hpBar.appendChild(hpLag);
   hpBar.appendChild(hpFill);
   hp.appendChild(hpBar);
-  hp.appendChild(h('div', 'yk-hp-tag', '生命'));
+  hp.appendChild(ht('div', 'yk-hp-tag', 'hud.hp'));
   const hpText = h('div', 'yk-hp-text');
   hpText.dataset.testid = 'hud-hp';
   hp.appendChild(hpText);
@@ -44,13 +46,13 @@ export function createHud(ui, { SKILLS, onPause }) {
   const chips = h('div', 'yk-chips');
   const killChip = h('div', 'yk-chip');
   killChip.appendChild(h('span', 'yk-killmark'));
-  killChip.appendChild(h('i', '', '击杀'));
+  killChip.appendChild(ht('i', '', 'hud.kills'));
   const killNum = h('span', '', '0');
   killNum.dataset.testid = 'hud-kills';
   killChip.appendChild(killNum);
   const coinChip = h('div', 'yk-chip yk-coins');
   coinChip.appendChild(h('span', 'yk-coin'));
-  coinChip.appendChild(h('i', '', '金币'));
+  coinChip.appendChild(ht('i', '', 'hud.coins'));
   const coinNum = h('span', '', '0');
   coinNum.dataset.testid = 'hud-coins';
   coinChip.appendChild(coinNum);
@@ -75,11 +77,11 @@ export function createHud(ui, { SKILLS, onPause }) {
   const pauseBtn = h('button', 'yk-pause-btn');
   pauseBtn.type = 'button';
   pauseBtn.dataset.testid = 'pause';
-  pauseBtn.setAttribute('aria-label', '暂停');
+  bindAttr(pauseBtn, 'aria-label', 'hud.pause');
   pauseBtn.addEventListener('click', () => onPause());
   root.appendChild(pauseBtn);
 
-  const auto = h('div', 'yk-auto', '自动驾驶');
+  const auto = ht('div', 'yk-auto', 'hud.auto');
   auto.hidden = true;
   root.appendChild(auto);
 
@@ -101,7 +103,7 @@ export function createHud(ui, { SKILLS, onPause }) {
 
   // Boss 来袭警告
   const warn = h('div', 'yk-warn');
-  warn.appendChild(h('div', 'yk-warn-k', '警告'));
+  warn.appendChild(ht('div', 'yk-warn-k', 'hud.warning'));
   const warnName = h('div', 'yk-warn-n');
   warn.appendChild(warnName);
   warn.dataset.testid = 'hud-warning';
@@ -190,7 +192,7 @@ export function createHud(ui, { SKILLS, onPause }) {
       toast.classList.remove('yk-go');
       hurt.classList.remove('yk-lowhp');
       hurt.style.opacity = '';
-      stageName.textContent = `第 ${stageDef.id} 关 · ${stageDef.name}`;
+      stageName.textContent = t('stage.title', { n: stageDef.id, name: stageDef.name });
       // 进度条上的 Boss 标记
       prog.querySelectorAll('.yk-prog-mark').forEach((m) => m.remove());
       for (const mb of stageDef.miniBosses || []) {
@@ -233,7 +235,7 @@ export function createHud(ui, { SKILLS, onPause }) {
         const ev = events[i];
         if (!ev) continue;
         if (ev.type === 'bossWarning') {
-          warnName.textContent = `${ev.name || '首领'} 来袭`;
+          warnName.textContent = t('hud.incoming', { name: ev.name || t('hud.boss') });
           retrigger(warn, 'yk-go');
         } else if (ev.type === 'levelup') {
           retrigger(level, 'yk-pop');
@@ -241,10 +243,10 @@ export function createHud(ui, { SKILLS, onPause }) {
           const def = SKILLS[ev.id];
           if (!def) continue;
           toast.style.setProperty('--c', def.color);
-          if (ev.fused) toast.textContent = `融合成功 · ${def.name}`;
-          else if (ev.level <= 1) toast.textContent = `获得 · ${def.name}`;
-          else if (ev.level >= def.maxLevel) toast.textContent = `${def.name} · 满级`;
-          else toast.textContent = `${def.name} · 等级 ${ev.level}`;
+          if (ev.fused) toast.textContent = t('hud.fused', { name: def.name });
+          else if (ev.level <= 1) toast.textContent = t('hud.got', { name: def.name });
+          else if (ev.level >= def.maxLevel) toast.textContent = t('hud.maxed', { name: def.name });
+          else toast.textContent = t('hud.lv', { name: def.name, n: ev.level });
           retrigger(toast, 'yk-go');
         }
       }
@@ -271,10 +273,10 @@ export function createHud(ui, { SKILLS, onPause }) {
       // 时间: 关底 Boss 出来之前是倒计时, 之后显示"决战"
       const left = state.duration - state.time;
       const final = left <= 0;
-      set(time, 'time', final ? '决战' : fmtTime(Math.ceil(left)));
+      set(time, 'time', final ? t('hud.final') : fmtTime(Math.ceil(left)));
       if (last.final !== final) {
         last.final = final;
-        time.classList.toggle('yk-boss', final);
+        time.classList.toggle('yk-final', final); // 不能叫 yk-boss: 那是 Boss 血条的类名, 会把这行字定位到血条后面
       }
       setW(progFill, 'prog', state.time / state.duration);
       const tk = Math.floor(state.time);
@@ -301,7 +303,7 @@ export function createHud(ui, { SKILLS, onPause }) {
         boss.hidden = !b;
         if (b) {
           const def = ENEMY_TYPES[b.type];
-          bossName.textContent = (def && def.name) || '首领';
+          bossName.textContent = (def && def.name) || t('hud.boss');
           delete last.bossw;
           delete last.bosshp;
         }

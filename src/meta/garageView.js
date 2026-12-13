@@ -9,6 +9,7 @@
  */
 import { PARTS, TIERS } from './index.js';
 import { drawCar } from './carArt.js';
+import { t, fmtNum } from '../i18n/index.js';
 
 const STYLE_ID = 'gar-style';
 
@@ -182,32 +183,70 @@ const CSS = `
 .gar-start-s{font-size:11.5px;font-weight:700;opacity:.85}
 @media (max-width:400px){.gar-part{grid-template-columns:36px minmax(0,1fr) 72px;gap:7px;padding:8px 7px 8px 9px}
   .gar-icon{width:36px;height:36px;font-size:20px}.gar-cur,.gar-next{font-size:11px;letter-spacing:-.2px}.gar-upbtn-t{font-size:14.5px}.gar-upbtn-c{font-size:12px}}
+.gar-root:not(:lang(zh)){font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans",Arial,sans-serif}
+.gar-icon.gar-g2{font-size:17px;letter-spacing:-.5px}
+.gar-reqchip.gar-g2{font-size:10px;letter-spacing:-.5px}
+/* 非中文 (SPEC M16): 字比中文长得多 — 去掉大字间距; 原来"一行, 超出省略"的地方改成可以折行; 窄格子里的字缩小。中文不受影响。 */
+:root:not(:lang(zh)) .gar-title{font-size:22px;letter-spacing:.5px}
+:root:not(:lang(zh)) .gar-subtitle{letter-spacing:1.5px}
+:root:not(:lang(zh)) .gar-coins-label{display:none}
+:root:not(:lang(zh)) .gar-tiername{font-size:17px;letter-spacing:0}
+:root:not(:lang(zh)) .gar-banner-k{letter-spacing:1px;padding:0 6px}
+:root:not(:lang(zh)) .gar-banner-n{font-size:19px;letter-spacing:.5px}
+:root:not(:lang(zh)) .gar-banner-p{font-size:11.5px;line-height:1.25}
+:root:not(:lang(zh)) .gar-perk{white-space:normal;font-size:9.5px;line-height:1.15;padding:4px 2px 5px}
+:root:not(:lang(zh)) .gar-stat-l{font-size:9px}
+:root:not(:lang(zh)) .gar-h{letter-spacing:.5px}
+:root:not(:lang(zh)) .gar-tier-k{letter-spacing:.5px}
+:root:not(:lang(zh)) .gar-tierbtn-t{font-size:15px;letter-spacing:0;margin-right:0}
+:root:not(:lang(zh)) .gar-tierbtn-c{font-size:11.5px}
+:root:not(:lang(zh)) .gar-part{grid-template-columns:42px minmax(0,1fr) 90px}
+:root:not(:lang(zh)) .gar-prow{white-space:normal;flex-wrap:wrap;gap:0 7px}
+:root:not(:lang(zh)) .gar-pname{font-size:13.5px}
+:root:not(:lang(zh)) .gar-cur,:root:not(:lang(zh)) .gar-next{white-space:normal;overflow:visible;text-overflow:clip;font-size:11px;line-height:1.25;letter-spacing:0}
+:root:not(:lang(zh)) .gar-upbtn{height:auto;min-height:54px;padding:4px 2px !important}
+:root:not(:lang(zh)) .gar-upbtn-t{font-size:13px;letter-spacing:0;margin-right:0}
+:root:not(:lang(zh)) .gar-upbtn-c{font-size:11px;line-height:1.1;text-align:center}
+:root:not(:lang(zh)) .gar-diffdesc{white-space:normal;overflow:visible;text-overflow:clip;font-size:10.5px;line-height:1.25}
+:root:not(:lang(zh)) .gar-stagebtn b{font-size:9.5px}
+:root:not(:lang(zh)) .gar-stagebtn span{white-space:normal;overflow:visible;text-overflow:clip;font-size:10px;line-height:1.15;min-height:23px}
+:root:not(:lang(zh)) .gar-stagedesc{white-space:normal;overflow:visible;text-overflow:clip;font-size:11px;line-height:1.25}
+:root:not(:lang(zh)) .gar-start-t{letter-spacing:6px;margin-right:-6px}
+.gar-lang{position:relative;flex:none;margin-left:auto}
+.gar-langbtn{height:28px;min-width:38px;padding:0 7px !important;border-radius:8px;background:#0b0c0e !important;border:1px solid var(--gar-line) !important;
+  font-size:11.5px;font-weight:800;letter-spacing:.5px;color:var(--gar-dim) !important}
+.gar-langmenu{position:absolute;right:0;top:calc(100% + 5px);z-index:20;min-width:124px;padding:4px;border-radius:10px;background:var(--gar-panel2);
+  border:1px solid var(--gar-line);box-shadow:0 10px 24px rgba(0,0,0,.7)}
+.gar-langmenu[hidden]{display:none}
+.gar-langopt{display:block;width:100%;padding:8px 10px !important;border-radius:7px;text-align:left;font-size:14px;font-weight:700;white-space:nowrap}
+.gar-langopt.gar-sel{background:#3a3016 !important;color:var(--gar-haz) !important}
 @media (max-height:780px){.gar-canvas{height:164px}.gar-tierdesc{display:none}.gar-top{padding:7px 2px 6px}.gar-title{font-size:23px}.gar-subtitle{display:none}
   .gar-stagedesc{display:none}.gar-stages{margin-bottom:7px}.gar-start{height:54px}.gar-diffdesc{display:none}.gar-diff{margin-bottom:6px}}
 @media (max-height:560px){.gar-root{display:block;overflow-y:auto}.gar-scroll{overflow:visible}.gar-head{box-shadow:none}.gar-dock{position:sticky;bottom:0}}
 `;
 
 /**
- * @typedef {{key: string, label: string, fmt: (v: number) => string, lowerBetter?: boolean}} StatDef
+ * 标签文字在 src/i18n 的 stat.<key> 里。
+ * @typedef {{key: string, fmt: (v: number) => string, lowerBetter?: boolean}} StatDef
  */
 
 const trim1 = (/** @type {number} */ v) => String(Math.round(v * 10) / 10);
 const fmtInt = (/** @type {number} */ v) => String(Math.round(v));
-const fmtPct = (/** @type {number} */ v) => `${trim1(v * 100)}%`;
-const fmtMul = (/** @type {number} */ v) => `×${v.toFixed(2)}`;
+const fmtPct = (/** @type {number} */ v) => `${fmtNum(trim1(v * 100))}%`;
+const fmtMul = (/** @type {number} */ v) => `×${fmtNum(v.toFixed(2))}`;
 
 /** @type {StatDef[]} */
 const STAT_DEFS = [
-  { key: 'attack', label: '攻击', fmt: fmtInt },
-  { key: 'maxHp', label: '生命', fmt: fmtInt },
-  { key: 'speed', label: '移速', fmt: fmtInt },
-  { key: 'critChance', label: '暴击率', fmt: fmtPct },
-  { key: 'critMul', label: '暴击伤害', fmt: fmtMul },
-  { key: 'damageReduction', label: '减伤', fmt: fmtPct },
-  { key: 'cooldownMul', label: '技能冷却', fmt: fmtPct, lowerBetter: true },
-  { key: 'ramDamage', label: '撞击伤害', fmt: (v) => (v < 0.5 ? '无' : fmtInt(v)) },
-  { key: 'pickupRadius', label: '拾取范围', fmt: fmtInt },
-  { key: 'xpMul', label: '经验', fmt: fmtMul },
+  { key: 'attack', fmt: fmtInt },
+  { key: 'maxHp', fmt: fmtInt },
+  { key: 'speed', fmt: fmtInt },
+  { key: 'critChance', fmt: fmtPct },
+  { key: 'critMul', fmt: fmtMul },
+  { key: 'damageReduction', fmt: fmtPct },
+  { key: 'cooldownMul', fmt: fmtPct, lowerBetter: true },
+  { key: 'ramDamage', fmt: (v) => (v < 0.5 ? t('stat.none') : fmtInt(v)) },
+  { key: 'pickupRadius', fmt: fmtInt },
+  { key: 'xpMul', fmt: fmtMul },
 ];
 
 /**
@@ -226,7 +265,11 @@ function injectStyle(doc) {
  * @param {HTMLElement} rootEl
  * @param {any} meta  createMeta() 的返回值
  * @param {{stages?: Array<{id: number, name?: string, desc?: string}>, onStart?: (stageId: number) => void,
- *          difficulties?: Array<{id: string, name: string, desc?: string}>}} [opts]  difficulties: 难度列表 (SPEC M14); 不给就不显示难度一行
+ *          difficulties?: Array<{id: string, name: string, desc?: string}>,
+ *          languages?: ReadonlyArray<{id: string, name: string, short?: string}>, language?: string, onLanguage?: (id: string) => void}} [opts]
+ *   difficulties: 难度列表 (SPEC M14); 不给就不显示难度一行。
+ *   languages / language / onLanguage: 语言列表、当前语言、玩家选了另一种语言时的回调 (SPEC M16); 少于两种语言就不显示切换按钮。
+ *   界面上的文字在挂载时按当前语言写好; 换语言由调用方 destroy() 后重新挂载
  * @returns {{destroy(): void, refresh(): void}}
  */
 export function mountGarage(rootEl, meta, opts = {}) {
@@ -235,6 +278,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
   const stages = Array.isArray(opts.stages) ? opts.stages : [];
   const onStart = typeof opts.onStart === 'function' ? opts.onStart : null;
   const difficulties = Array.isArray(opts.difficulties) && typeof meta.difficulty === 'function' ? opts.difficulties : [];
+  const languages = Array.isArray(opts.languages) && opts.languages.length > 1 && typeof opts.onLanguage === 'function' ? opts.languages : [];
   injectStyle(doc);
 
   /**
@@ -276,15 +320,42 @@ export function mountGarage(rootEl, meta, opts = {}) {
   // 顶部
   const top = el('div', 'gar-top');
   const titleBox = el('div');
-  titleBox.appendChild(el('div', 'gar-title', '一路狂飙'));
-  titleBox.appendChild(el('div', 'gar-subtitle', '末日改装车库'));
+  titleBox.appendChild(el('div', 'gar-title', t('app.title')));
+  titleBox.appendChild(el('div', 'gar-subtitle', t('app.subtitle')));
   const coinsBox = el('div', 'gar-coins');
   coinsBox.appendChild(el('i', 'gar-coin'));
-  coinsBox.appendChild(el('span', 'gar-coins-label', '金币'));
+  coinsBox.appendChild(el('span', 'gar-coins-label', t('garage.coins')));
   const coinsNum = el('span', 'gar-coins-num');
   coinsNum.dataset.testid = 'coins';
   coinsBox.appendChild(coinsNum);
   top.appendChild(titleBox);
+  // 语言: 一个写着当前语言代号的小按钮, 点开是各语言自己的名字
+  /** @type {HTMLButtonElement|null} */
+  let langBtn = null;
+  /** @type {HTMLElement|null} */
+  let langMenu = null;
+  if (languages.length) {
+    const langBox = el('div', 'gar-lang');
+    const curLang = languages.find((l) => l.id === opts.language);
+    langBtn = el('button', 'gar-langbtn', (curLang && curLang.short) || String(opts.language || '').toUpperCase());
+    langBtn.type = 'button';
+    langBtn.dataset.testid = 'lang';
+    langBtn.setAttribute('aria-label', t('garage.lang'));
+    langBtn.setAttribute('aria-haspopup', 'true');
+    langMenu = el('div', 'gar-langmenu');
+    langMenu.hidden = true;
+    for (const l of languages) {
+      /** @type {HTMLButtonElement} */
+      const b = el('button', 'gar-langopt' + (l.id === opts.language ? ' gar-sel' : ''), l.name);
+      b.type = 'button';
+      b.dataset.testid = `lang-${l.id}`;
+      b.lang = l.id;
+      langMenu.appendChild(b);
+    }
+    langBox.appendChild(langBtn);
+    langBox.appendChild(langMenu);
+    top.appendChild(langBox);
+  }
   top.appendChild(coinsBox);
   headCol.appendChild(top);
 
@@ -306,7 +377,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
   const white = el('div', 'gar-white');
   stage.appendChild(white);
   const banner = el('div', 'gar-banner');
-  banner.appendChild(el('div', 'gar-banner-k', '进阶成功'));
+  banner.appendChild(el('div', 'gar-banner-k', t('garage.tierUpDone')));
   const bannerName = el('div', 'gar-banner-n');
   const bannerPerk = el('div', 'gar-banner-p');
   banner.appendChild(bannerName);
@@ -332,7 +403,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
   const statsBox = el('div', 'gar-stats');
   const statCells = STAT_DEFS.map((def) => {
     const c = el('div', 'gar-stat');
-    c.appendChild(el('div', 'gar-stat-l', def.label));
+    c.appendChild(el('div', 'gar-stat-l', t(`stat.${def.key}`)));
     const v = el('div', 'gar-stat-v');
     c.appendChild(v);
     statsBox.appendChild(c);
@@ -349,7 +420,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
   const tierD = el('div', 'gar-tier-d');
   const reqBox = el('div', 'gar-req');
   const reqChips = PARTS.map((p) => {
-    const c = el('span', 'gar-reqchip', p.glyph);
+    const c = el('span', 'gar-reqchip' + ([...p.glyph].length > 1 ? ' gar-g2' : ''), p.glyph);
     c.title = p.name;
     reqBox.appendChild(c);
     return c;
@@ -367,7 +438,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
   const tierBtn = el('button', 'gar-tierbtn');
   tierBtn.type = 'button';
   tierBtn.dataset.testid = 'tier-up';
-  const tierBtnT = el('span', 'gar-tierbtn-t', '进阶');
+  const tierBtnT = el('span', 'gar-tierbtn-t', t('garage.tierUp'));
   const tierBtnC = el('span', 'gar-tierbtn-c');
   tierBtn.appendChild(tierBtnT);
   tierBtn.appendChild(tierBtnC);
@@ -377,8 +448,8 @@ export function mountGarage(rootEl, meta, opts = {}) {
 
   // 部件
   const partsHead = el('div', 'gar-h');
-  partsHead.appendChild(el('span', '', '改装部件'));
-  const partsHint = el('small', '', '长按可连续升级');
+  partsHead.appendChild(el('span', '', t('garage.parts')));
+  const partsHint = el('small', '', t('garage.holdHint'));
   partsHead.appendChild(partsHint);
   col.appendChild(partsHead);
   const partsBox = el('div', 'gar-parts');
@@ -389,7 +460,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
     card.style.setProperty('--gar-pc', p.color);
     card.dataset.part = p.id;
     card.title = p.desc;
-    card.appendChild(el('div', 'gar-icon', p.glyph));
+    card.appendChild(el('div', 'gar-icon' + ([...p.glyph].length > 1 ? ' gar-g2' : ''), p.glyph));
     const mid = el('div', 'gar-pmid');
     const row = el('div', 'gar-prow');
     row.appendChild(el('span', 'gar-pname', p.name));
@@ -414,7 +485,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
     const btn = el('button', 'gar-upbtn');
     btn.type = 'button';
     btn.dataset.testid = `upgrade-${p.id}`;
-    const btnT = el('span', 'gar-upbtn-t', '升级');
+    const btnT = el('span', 'gar-upbtn-t', t('garage.upgrade'));
     const btnC = el('span', 'gar-upbtn-c');
     btn.appendChild(btnT);
     btn.appendChild(btnC);
@@ -428,7 +499,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
   const foot = el('div', 'gar-foot');
   const record = el('span');
   /** @type {HTMLButtonElement} */
-  const resetBtn = el('button', 'gar-reset', '重置存档');
+  const resetBtn = el('button', 'gar-reset', t('garage.reset'));
   resetBtn.type = 'button';
   foot.appendChild(record);
   foot.appendChild(resetBtn);
@@ -444,14 +515,14 @@ export function mountGarage(rootEl, meta, opts = {}) {
     const b = el('button', 'gar-stagebtn');
     b.type = 'button';
     b.dataset.testid = `stage-${s.id}`;
-    b.appendChild(el('b', '', `第${i + 1}关`));
-    b.appendChild(el('span', '', s.name || `关卡 ${s.id}`));
+    b.appendChild(el('b', '', t('stage.short', { n: i + 1 })));
+    b.appendChild(el('span', '', s.name || t('stage.fallback', { n: s.id })));
     stagesBox.appendChild(b);
     return b;
   });
   // 难度: 一行三个按钮
   const diffBox = el('div', 'gar-diff');
-  diffBox.appendChild(el('span', 'gar-diff-l', '难度'));
+  diffBox.appendChild(el('span', 'gar-diff-l', t('garage.difficulty')));
   const diffBtns = difficulties.map((d) => {
     /** @type {HTMLButtonElement} */
     const b = el('button', 'gar-diffbtn', d.name);
@@ -468,7 +539,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
   const startBtn = el('button', 'gar-start');
   startBtn.type = 'button';
   startBtn.dataset.testid = 'start';
-  startBtn.appendChild(el('span', 'gar-start-t', '出发'));
+  startBtn.appendChild(el('span', 'gar-start-t', t('garage.start')));
   const startSub = el('span', 'gar-start-s');
   startBtn.appendChild(startSub);
   if (difficulties.length) {
@@ -587,25 +658,25 @@ export function mountGarage(rootEl, meta, opts = {}) {
       const e = partEls[p.id];
       const lvl = meta.partLevel(p.id);
       const cost = meta.partCost(p.id);
-      e.lv.textContent = `Lv.${lvl}/${cap}`;
+      e.lv.textContent = t('garage.partLv', { n: lvl, cap });
       e.lv.dataset.level = String(lvl);
       e.lv.dataset.cap = String(cap);
       const inTier = lvl - (cap - 5);
       e.pips.forEach((pip, k) => pip.classList.toggle('gar-on', k < inTier));
-      e.cur.textContent = `当前  ${meta.partEffectText(p.id, lvl)}`;
+      e.cur.textContent = t('garage.cur', { text: meta.partEffectText(p.id, lvl) });
       const atCap = cost === null;
       if (atCap) {
         capped++;
-        e.next.textContent = tier >= TIERS.length ? '已满级' : '已到本阶上限, 进阶后可继续升级';
+        e.next.textContent = t(tier >= TIERS.length ? 'garage.maxed' : 'garage.capHint');
         e.next.classList.add('gar-capped');
-        e.btnT.textContent = tier >= TIERS.length ? '满级' : '已满';
-        e.btnC.textContent = tier >= TIERS.length ? '' : '需进阶';
+        e.btnT.textContent = t(tier >= TIERS.length ? 'garage.btnMax' : 'garage.btnFull');
+        e.btnC.textContent = tier >= TIERS.length ? '' : t('garage.needTier');
         e.btn.disabled = true;
         e.btn.classList.remove('gar-poor');
       } else {
-        e.next.textContent = `下级  ${meta.partEffectText(p.id, lvl + 1)}`;
+        e.next.textContent = t('garage.next', { text: meta.partEffectText(p.id, lvl + 1) });
         e.next.classList.remove('gar-capped');
-        e.btnT.textContent = '升级';
+        e.btnT.textContent = t('garage.upgrade');
         e.btnC.textContent = '';
         e.btnC.appendChild(el('i', 'gar-coin gar-coin-s'));
         e.btnC.appendChild(doc.createTextNode(String(cost)));
@@ -628,30 +699,30 @@ export function mountGarage(rootEl, meta, opts = {}) {
     const can = meta.canTierUp();
     const next = TIERS[tier] || null;
     if (next) {
-      tierK.textContent = '下一阶';
+      tierK.textContent = t('garage.nextTier');
       tierN.textContent = '';
       tierN.appendChild(el('i', '', `T${next.tier}`));
       tierN.appendChild(doc.createTextNode(next.name));
-      tierP.textContent = `特性  ${next.perk}`;
-      tierD.textContent = `${next.desc} 部件上限 ${next.partCap} 级。`;
+      tierP.textContent = t('garage.perk', { text: next.perk });
+      tierD.textContent = t('garage.tierDesc', { desc: next.desc, cap: next.partCap });
       reqBox.style.display = '';
-      reqTxt.textContent = `${capped}/${PARTS.length} 个部件达到 ${cap} 级`;
-      reason.textContent = can.ok ? '条件已满足, 可以进阶!' : can.reason || '';
+      reqTxt.textContent = t('garage.req', { n: capped, total: PARTS.length, cap });
+      reason.textContent = can.ok ? t('garage.canTier') : can.reason || '';
       reason.classList.toggle('gar-ok', !!can.ok);
-      tierBtnT.textContent = '进阶';
+      tierBtnT.textContent = t('garage.tierUp');
       tierBtnC.textContent = '';
       tierBtnC.appendChild(el('i', 'gar-coin gar-coin-s'));
       tierBtnC.appendChild(doc.createTextNode(String(can.cost)));
     } else {
-      tierK.textContent = '最高阶级';
+      tierK.textContent = t('garage.topTier');
       tierN.textContent = '';
       tierN.appendChild(el('i', '', `T${tier}`));
       tierN.appendChild(doc.createTextNode(T.name));
-      tierP.textContent = `特性  ${T.perk}`;
-      tierD.textContent = '已经是废土上最强的座驾。';
+      tierP.textContent = t('garage.perk', { text: T.perk });
+      tierD.textContent = t('garage.topTierDesc');
       reqBox.style.display = 'none';
       reason.textContent = '';
-      tierBtnT.textContent = '满阶';
+      tierBtnT.textContent = t('garage.btnTopTier');
       tierBtnC.textContent = '';
     }
     // 部件都到上限后, 进阶面板挪到部件列表上面 (这时它才是下一步要点的东西)
@@ -668,7 +739,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
       const open = isUnlocked(s);
       b.disabled = !open;
       b.classList.toggle('gar-sel', s.id === selectedStage);
-      b.title = open ? s.desc || '' : '通关上一关后解锁';
+      b.title = open ? s.desc || '' : t('garage.locked');
     });
     const sel = stages.find((s) => s.id === selectedStage) || null;
     stageDesc.textContent = sel ? sel.desc || '' : '';
@@ -676,18 +747,18 @@ export function mountGarage(rootEl, meta, opts = {}) {
     const curDiff = difficulties.length ? difficulties.find((d) => d.id === meta.difficulty()) || difficulties.find((d) => d.id === 'normal') || difficulties[0] : null;
     difficulties.forEach((d, i) => diffBtns[i].classList.toggle('gar-sel', d === curDiff));
     diffDesc.textContent = curDiff ? curDiff.desc || '' : '';
-    startSub.textContent = (sel ? `第 ${stages.indexOf(sel) + 1} 关 · ${sel.name || ''}` : '') + (curDiff ? `${sel ? ' · ' : ''}${curDiff.name}` : '');
+    startSub.textContent = (sel ? t('stage.title', { n: stages.indexOf(sel) + 1, name: sel.name || '' }) : '') + (curDiff ? `${sel ? ' · ' : ''}${curDiff.name}` : '');
     startBtn.dataset.stage = selectedStage === null ? '' : String(selectedStage);
 
     // 战绩
     const st = save.stats || { runs: 0, kills: 0, wins: 0 };
-    record.textContent = `出战 ${st.runs} 次 · 通关 ${st.wins} 次 · 累计击杀 ${st.kills}`;
+    record.textContent = t('garage.record', { runs: st.runs, wins: st.wins, kills: st.kills });
 
     // 预览图: 进阶 → 演出; 其他 → 立刻换
     if (prev && tier > prev.tier) {
       tierFx = { t0: nowSec, from: shown, swapped: false };
       bannerName.textContent = T.name;
-      bannerPerk.textContent = `新特性  ${T.perk}`;
+      bannerPerk.textContent = t('garage.newPerk', { text: T.perk });
       retrigger(white, 'gar-go');
       retrigger(banner, 'gar-go');
       scroll.scrollTop = 0; // 进阶后部件列表从头看起
@@ -769,17 +840,32 @@ export function mountGarage(rootEl, meta, opts = {}) {
     if (onStart) onStart(/** @type {number} */ (selectedStage === null ? 1 : selectedStage));
   });
 
+  if (langBtn && langMenu) {
+    const menu = langMenu, btn = langBtn;
+    on(btn, 'click', (e) => {
+      e.stopPropagation();
+      menu.hidden = !menu.hidden;
+    });
+    languages.forEach((l, i) => {
+      on(menu.children[i], 'click', () => {
+        menu.hidden = true;
+        if (l.id !== opts.language && opts.onLanguage) opts.onLanguage(l.id); // 调用方会把车库按新语言重建
+      });
+    });
+    on(doc, 'click', () => { menu.hidden = true; }); // 点别处收起
+  }
+
   let resetArm = 0;
   on(resetBtn, 'click', () => {
     if (!resetBtn.classList.contains('gar-arm')) {
       resetBtn.classList.add('gar-arm');
-      resetBtn.textContent = '再点一次, 确认清空存档';
-      resetArm = win.setTimeout(() => { resetBtn.classList.remove('gar-arm'); resetBtn.textContent = '重置存档'; }, 3000);
+      resetBtn.textContent = t('garage.resetConfirm');
+      resetArm = win.setTimeout(() => { resetBtn.classList.remove('gar-arm'); resetBtn.textContent = t('garage.reset'); }, 3000);
       return;
     }
     win.clearTimeout(resetArm);
     resetBtn.classList.remove('gar-arm');
-    resetBtn.textContent = '重置存档';
+    resetBtn.textContent = t('garage.reset');
     meta.reset();
     prev = null;
     selectedStage = null;

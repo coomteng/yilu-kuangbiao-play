@@ -1,19 +1,20 @@
 // 暂停界面和结算界面。
-import { h, fmtTime, skillIcon } from './dom.js';
+import { h, ht, fmtTime, skillIcon } from './dom.js';
+import { t } from '../i18n/index.js';
 
 export function createPause(ui, { onResume, onQuit }) {
   const root = h('div', 'yk-overlay yk-pause');
   root.hidden = true;
   root.dataset.testid = 'pause-menu';
   const panel = h('div', 'yk-panel');
-  panel.appendChild(h('div', 'yk-panel-title', '暂停'));
+  panel.appendChild(ht('div', 'yk-panel-title', 'pause.title'));
   const sub = h('div', 'yk-panel-sub');
   panel.appendChild(sub);
-  const resume = h('button', 'yk-btn', '继续');
+  const resume = ht('button', 'yk-btn', 'pause.resume');
   resume.type = 'button';
   resume.dataset.testid = 'resume';
   resume.addEventListener('click', () => onResume());
-  const quit = h('button', 'yk-btn yk-ghost', '撤退并结算');
+  const quit = ht('button', 'yk-btn yk-ghost', 'pause.quit');
   quit.type = 'button';
   quit.dataset.testid = 'quit';
   quit.addEventListener('click', () => onQuit());
@@ -48,23 +49,23 @@ export function createResult(ui, { SKILLS, onBack, onRetry }) {
   panel.appendChild(sub);
 
   const stats = h('div', 'yk-stats');
-  const stat = (label, id) => {
+  const stat = (key, id) => {
     const box = h('div', 'yk-stat');
-    box.appendChild(h('div', 'yk-stat-k', label));
+    box.appendChild(ht('div', 'yk-stat-k', key));
     const v = h('div', 'yk-stat-v');
     v.dataset.testid = id;
     box.appendChild(v);
     stats.appendChild(box);
     return v;
   };
-  const kills = stat('击杀', 'result-kills');
-  const time = stat('用时', 'result-time');
-  const level = stat('战车等级', 'result-level');
-  const bosses = stat('击败首领', 'result-bosses');
+  const kills = stat('result.kills', 'result-kills');
+  const time = stat('result.time', 'result-time');
+  const level = stat('result.level', 'result-level');
+  const bosses = stat('result.bosses', 'result-bosses');
   panel.appendChild(stats);
 
   const gain = h('div', 'yk-gain');
-  gain.appendChild(h('div', 'yk-gain-k', '获得金币'));
+  gain.appendChild(ht('div', 'yk-gain-k', 'result.coins'));
   const gainV = h('div', 'yk-gain-v');
   gainV.appendChild(h('span', 'yk-coin'));
   const gainNum = h('span', '', '0');
@@ -82,11 +83,11 @@ export function createResult(ui, { SKILLS, onBack, onRetry }) {
   const build = h('div', 'yk-build');
   panel.appendChild(build);
 
-  const back = h('button', 'yk-btn', '回车库');
+  const back = ht('button', 'yk-btn', 'result.back');
   back.type = 'button';
   back.dataset.testid = 'back-to-garage';
   back.addEventListener('click', () => onBack());
-  const retry = h('button', 'yk-btn yk-ghost', '再来一局');
+  const retry = ht('button', 'yk-btn yk-ghost', 'result.retry');
   retry.type = 'button';
   retry.dataset.testid = 'retry';
   retry.addEventListener('click', () => onRetry());
@@ -113,17 +114,19 @@ export function createResult(ui, { SKILLS, onBack, onRetry }) {
     show(r) {
       root.classList.toggle('yk-won', !!r.won);
       root.classList.toggle('yk-lost', !r.won);
-      title.textContent = r.won ? '胜利' : r.quit ? '撤退' : '失败';
-      const where = `第 ${r.stage.id} 关 · ${r.stage.name}${r.difficultyName ? ' · ' + r.difficultyName : ''}`;
-      sub.textContent = r.won ? `${where} · 通关` : r.quit ? `${where} · 中途撤离` : `${where} · 战车被毁`;
+      const outcome = r.won ? 'won' : r.quit ? 'quit' : 'lost';
+      root.dataset.outcome = outcome; // 脚本靠它判断胜负 (标题的文字随语言变)
+      title.textContent = t(`result.${outcome}`);
+      const where = t('stage.title', { n: r.stage.id, name: r.stage.name }) + (r.difficultyName ? ' · ' + r.difficultyName : '');
+      sub.textContent = t(r.won ? 'result.subWon' : r.quit ? 'result.subQuit' : 'result.subLost', { where });
       kills.textContent = String(r.kills);
       time.textContent = fmtTime(r.time);
       level.textContent = String(r.level);
       bosses.textContent = String(r.bosses);
       gainNum.textContent = '+' + r.coinsGained;
-      gainD.textContent = (r.won ? `战斗 ${r.runCoins} + 通关奖励 ${r.bonus}` : `战斗 ${r.runCoins}`) + ` · 存款 ${r.totalCoins}`;
+      gainD.textContent = r.won ? t('result.gainWon', { run: r.runCoins, bonus: r.bonus, total: r.totalCoins }) : t('result.gain', { run: r.runCoins, total: r.totalCoins });
       unlock.hidden = !r.unlockedStage;
-      if (r.unlockedStage) unlock.textContent = `解锁第 ${r.unlockedStage} 关`;
+      if (r.unlockedStage) unlock.textContent = t('result.unlock', { n: r.unlockedStage });
       build.textContent = '';
       if (r.player) {
         for (const s of r.player.skills || []) {

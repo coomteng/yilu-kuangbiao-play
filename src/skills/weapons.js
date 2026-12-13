@@ -15,14 +15,11 @@
 import { TAU, alive, emitFx, cumulative } from './util.js';
 
 /**
+ * 名称、图标字和说明文字不在这里: 在 src/i18n 的表里, 键是 skill.<id>.name / .glyph / .desc / .lv1..lvN。
  * @typedef {object} WeaponImpl
  * @property {string} id
- * @property {string} name
- * @property {string} glyph
  * @property {string} color
  * @property {string} element
- * @property {string} desc
- * @property {string[]} levelDescs
  * @property {number} [weight]  三选一里作为新技能出现的权重 (缺省 1)
  * @property {any[]} levels
  * @property {(world:any, inst:any, p:any) => boolean} fire
@@ -80,15 +77,7 @@ const OPT_MG = opt('physical', 'machinegun');
 
 /** @type {WeaponImpl} */
 const machinegun = {
-  id: 'machinegun', name: '机枪扫射', glyph: '枪', color: '#f2e6c9', element: 'physical',
-  desc: '向最近的敌人连射子弹',
-  levelDescs: [
-    '向最近的敌人连射子弹',
-    '子弹伤害 +25%',
-    '双管齐射: 每次 2 发',
-    '射速 +25%, 子弹穿透 2 个敌人',
-    '四管加特林: 双管 + 两侧扇形共 4 发, 伤害再提升',
-  ],
+  id: 'machinegun', color: '#f2e6c9', element: 'physical',
   levels: cumulative([
     { cd: 0.25, dmg: 0.6, parallel: 1, fan: 0, pierce: 1, spread: 0.05 },
     { dmg: 0.75 },
@@ -129,15 +118,7 @@ const OPT_MISSILE = opt('fire', 'missile');
 
 /** @type {WeaponImpl} */
 const missile = {
-  id: 'missile', name: '导弹', glyph: '导', color: '#ff7a2f', element: 'fire',
-  desc: '发射追踪导弹, 命中后范围爆炸',
-  levelDescs: [
-    '发射 1 枚追踪导弹, 命中后范围爆炸',
-    '导弹与爆炸伤害 +30%',
-    '每次发射 2 枚',
-    '爆炸范围 +24%, 冷却缩短, 伤害提升',
-    '集束导弹: 每次 4 枚, 每次爆炸再引发 3 次子爆炸',
-  ],
+  id: 'missile', color: '#ff7a2f', element: 'fire',
   levels: cumulative([
     { cd: 1.7, count: 1, dmg: 1.0, blast: 1.0, blastR: 85, cluster: 0, clusterR: 60, clusterDmg: 0.8 },
     { dmg: 1.3, blast: 1.3 },
@@ -196,15 +177,7 @@ function missileExplode(world, x, y, p) {
 
 /** @type {WeaponImpl} */
 const poisondart = {
-  id: 'poisondart', name: '毒镖', glyph: '毒', color: '#8be04a', element: 'poison',
-  desc: '掷出毒镖, 命中后留下持续伤害的毒雾',
-  levelDescs: [
-    '掷出 1 支毒镖, 命中后留下毒雾',
-    '毒镖伤害 +25%, 毒雾更毒、更持久',
-    '每次掷出 2 支',
-    '毒雾范围 +40%, 冷却缩短',
-    '剧毒连片: 每次 3 支, 毒镖穿透 2 个敌人, 每次命中都留下大片毒雾',
-  ],
+  id: 'poisondart', color: '#8be04a', element: 'poison',
   levels: cumulative([
     { cd: 1.8, count: 1, dmg: 0.8, pierce: 1, cloudR: 60, cloudLife: 3, cloudDmg: 0.16, poison: 0.12 },
     { dmg: 1.0, cloudDmg: 0.21, cloudLife: 3.5 },
@@ -246,15 +219,7 @@ function dartHit(world, proj, enemy) {
 
 /** @type {WeaponImpl} */
 const energyball = {
-  id: 'energyball', name: '能量球', glyph: '能', color: '#c58bff', element: 'energy',
-  desc: '射出能量球, 在敌人之间弹射',
-  levelDescs: [
-    '射出 1 个能量球, 在敌人之间弹射 4 次',
-    '伤害 +27%, 弹射 5 次',
-    '每次射出 2 个',
-    '弹射 7 次, 球体更大, 冷却缩短',
-    '裂变: 每次 3 个巨型能量球, 弹射 9 次, 消散时分裂成 3 个小球',
-  ],
+  id: 'energyball', color: '#c58bff', element: 'energy',
   levels: cumulative([
     { cd: 1.7, count: 1, dmg: 1.1, bounces: 4, r: 11, split: 0 },
     { dmg: 1.4, bounces: 5 },
@@ -314,15 +279,7 @@ const OPT_SNOW = opt('ice', 'snowman');
 
 /** @type {WeaponImpl} */
 const snowman = {
-  id: 'snowman', name: '雪人', glyph: '雪', color: '#8fdcff', element: 'ice',
-  desc: '扔出雪球, 炸开冰霜, 减速范围内的敌人',
-  levelDescs: [
-    '扔出 1 个雪球, 炸开冰霜并减速',
-    '伤害 +30%, 减速更强, 范围扩大',
-    '每次 2 个雪球, 冰霜会短暂冻结敌人',
-    '范围 +15%, 冷却缩短, 冻结更久',
-    '暴风雪: 每次 4 个大雪球, 范围再扩大, 冻结 1.5 秒',
-  ],
+  id: 'snowman', color: '#8fdcff', element: 'ice',
   levels: cumulative([
     { cd: 2.0, count: 1, dmg: 1.3, r: 90, slow: 0.6, slowDur: 2, freeze: 0 },
     { dmg: 1.7, r: 100, slow: 0.5 },
@@ -374,15 +331,7 @@ const OPT_THUNDER = opt('lightning', 'thunder');
 
 /** @type {WeaponImpl} */
 const thunder = {
-  id: 'thunder', name: '雷暴', glyph: '雷', color: '#ffe94a', element: 'lightning',
-  desc: '召唤落雷劈中随机敌人并使其感电',
-  levelDescs: [
-    '每次落下 1 道雷, 劈中随机敌人, 小范围溅射并感电',
-    '每次 2 道雷',
-    '伤害 +33%, 溅射范围扩大',
-    '每次 3 道雷, 冷却缩短',
-    '雷暴领域: 每次 6 道雷, 溅射范围和伤害大幅提升',
-  ],
+  id: 'thunder', color: '#ffe94a', element: 'lightning',
   levels: cumulative([
     { cd: 1.4, count: 1, dmg: 1.8, splashR: 50, splash: 0.6, shock: 2 },
     { count: 2 },
@@ -421,15 +370,7 @@ const OPT_FLAME = opt('fire', 'flamethrower');
 
 /** @type {WeaponImpl} */
 const flamethrower = {
-  id: 'flamethrower', name: '火焰喷射器', glyph: '火', color: '#ff5a1f', element: 'fire',
-  desc: '向最近的敌人锥形喷火, 点燃敌人',
-  levelDescs: [
-    '向最近的敌人锥形喷火并点燃',
-    '火焰伤害 +30%',
-    '喷射更远、更宽, 灼烧更强',
-    '火焰伤害 +30%, 喷射更快',
-    '三向烈焰: 同时向三个方向喷火, 射程和灼烧大幅提升',
-  ],
+  id: 'flamethrower', color: '#ff5a1f', element: 'fire',
   levels: cumulative([
     { cd: 0.25, dmg: 0.28, length: 200, half: 0.3, burn: 0.1, burnDur: 2, cones: 1 },
     { dmg: 0.36 },
@@ -477,15 +418,7 @@ const OPT_PRISM = opt('energy', 'prism');
 
 /** @type {WeaponImpl} */
 const prism = {
-  id: 'prism', name: '光棱炮', glyph: '棱', color: '#e3b8ff', element: 'energy',
-  desc: '射出贯穿整屏的光束',
-  levelDescs: [
-    '向最近的敌人射出 1 道贯穿整屏的光束',
-    '光束伤害 +28%',
-    '双光束: 第二道瞄准另一个随机敌人',
-    '光束更粗, 伤害提升, 冷却缩短',
-    '棱镜折射: 同时向 6 个方向射出粗光束',
-  ],
+  id: 'prism', color: '#e3b8ff', element: 'energy',
   levels: cumulative([
     { cd: 1.8, beams: 1, dmg: 1.8, width: 30, length: 1000 },
     { dmg: 2.3 },
@@ -528,15 +461,7 @@ const chainSeen = new Set();
 
 /** @type {WeaponImpl} */
 const chain = {
-  id: 'chain', name: '超导链接', glyph: '链', color: '#ffd23a', element: 'lightning',
-  desc: '放出在敌人之间弹跳的闪电链',
-  levelDescs: [
-    '放出 1 条闪电链, 连接 5 个敌人',
-    '闪电链连接 7 个敌人',
-    '伤害 +30%, 连接 8 个敌人, 弹跳距离更远',
-    '同时放出 2 条闪电链, 冷却缩短',
-    '超导: 3 条闪电链各连接 10 个敌人, 每跳一次伤害递增',
-  ],
+  id: 'chain', color: '#ffd23a', element: 'lightning',
   levels: cumulative([
     { cd: 1.3, chains: 1, jumps: 5, dmg: 1.0, range: 240, shock: 1.5, ramp: 0 },
     { jumps: 7 },
@@ -574,15 +499,7 @@ const chain = {
 
 /** @type {WeaponImpl} */
 const windblade = {
-  id: 'windblade', name: '风旋剑', glyph: '风', color: '#b9f5e0', element: 'wind',
-  desc: '风刃环绕汽车旋转, 一张一缩地切割周围的敌人',
-  levelDescs: [
-    '2 把风刃环绕汽车旋转, 一张一缩地切割周围的敌人',
-    '风刃增加到 3 把',
-    '风刃 4 把, 伤害 +25%, 扫得更远',
-    '风刃 5 把, 转速 +25%, 刃更大',
-    '风暴之环: 内圈 6 把 + 反向旋转的外圈 6 把, 伤害提升',
-  ],
+  id: 'windblade', color: '#b9f5e0', element: 'wind',
   // cd 只是"检查风刃是否还在"的间隔; 真正受 cooldownMul 影响的是转速和同一只怪的受击间隔。
   // 每把风刃的环绕半径在 orbit..reach 之间来回 (各把错开相位), 所以扫到的是一个环带而不是一条线。
   levels: cumulative([
@@ -688,16 +605,8 @@ const SKULL_SOFT_CAP = 320;
 
 /** @type {WeaponImpl} */
 const ghostskull = {
-  id: 'ghostskull', name: '幽魂骷髅', glyph: '魂', color: '#4ff0d0', element: 'dark',
-  desc: '向四面八方齐射一圈幽魂骷髅, 穿透沿途所有敌人',
+  id: 'ghostskull', color: '#4ff0d0', element: 'dark',
   weight: 1.5,
-  levelDescs: [
-    '向四面八方齐射一圈 8 个幽魂骷髅, 穿透所有敌人',
-    '每圈 12 个骷髅',
-    '每圈 16 个骷髅, 伤害提升',
-    '连发 2 圈共 32 个骷髅, 冷却缩短, 伤害提升',
-    '万魂齐出: 连发 3 圈共 72 个骷髅, 更大更快, 冷却再缩短, 满屏幽魂',
-  ],
   levels: cumulative([
     { cd: 3.0, count: 8, volleys: 1, dmg: 0.4, speed: 420, life: 2.0, r: 13 },
     { count: 12 },

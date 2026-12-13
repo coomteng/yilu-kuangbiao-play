@@ -136,14 +136,14 @@ export function createGL2D(canvas) {
       const o = gl.createShader(type);
       gl.shaderSource(o, src);
       gl.compileShader(o);
-      if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error('着色器编译失败: ' + gl.getShaderInfoLog(o));
+      if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error('shader compile failed: ' + gl.getShaderInfoLog(o));
       return o;
     };
     prog = gl.createProgram();
     gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
     gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('着色器链接失败: ' + gl.getProgramInfoLog(prog));
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('shader link failed: ' + gl.getProgramInfoLog(prog));
     gl.useProgram(prog);
     locPos = gl.getAttribLocation(prog, 'aPos');
     locUv = gl.getAttribLocation(prog, 'aUv');

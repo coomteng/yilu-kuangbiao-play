@@ -14,14 +14,8 @@ const OPT_ICE = Object.freeze({ element: 'ice', source: 'iceorb' });
 
 /** @type {FusionImpl} */
 const iceorb = {
-  id: 'iceorb', name: '追踪冰球', glyph: '冰', color: '#8fdcff', element: 'ice',
+  id: 'iceorb', color: '#8fdcff', element: 'ice',
   fusionOf: ['energyball', 'snowman'],
-  desc: '发射追踪冰球, 命中后冻结敌人并爆开冰霜',
-  levelDescs: [
-    '每次 4 个追踪冰球, 命中冻结 1 秒并爆开冰霜',
-    '每次 6 个冰球, 伤害与爆开范围提升',
-    '极寒: 每次 8 个冰球, 冻结 1.6 秒, 爆开范围再扩大, 冷却缩短',
-  ],
   levels: cumulative([
     { cd: 1.5, count: 4, dmg: 1.8, burst: 1.6, r: 110, freeze: 1.0, slow: 0.45, slowDur: 3 },
     { count: 6, dmg: 2.2, burst: 2.0, r: 125 },
@@ -71,14 +65,8 @@ const OPT_TORB = Object.freeze({ element: 'lightning', source: 'thunderorb' });
 
 /** @type {FusionImpl} */
 const thunderorb = {
-  id: 'thunderorb', name: '雷霆贯通', glyph: '霆', color: '#ffe94a', element: 'lightning',
+  id: 'thunderorb', color: '#ffe94a', element: 'lightning',
   fusionOf: ['thunder', 'energyball'],
-  desc: '射出贯穿全屏的雷电球, 沿途不断向周围敌人放电',
-  levelDescs: [
-    '射出 1 个贯穿全屏的雷电球, 沿途不断向 4 个敌人放电',
-    '前后各 1 个雷电球, 伤害提升',
-    '雷霆风暴: 3 个巨型雷电球, 每次向 6 个敌人放电, 放电范围扩大, 冷却缩短',
-  ],
   levels: cumulative([
     { cd: 2.2, count: 1, dmg: 1.8, r: 28, zaps: 4, zapDmg: 1.1, zapR: 230, zapEvery: 0.2, shock: 2 },
     { count: 2, dmg: 2.0, zapDmg: 1.2 },

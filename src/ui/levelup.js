@@ -1,8 +1,7 @@
 // 升级三选一界面。卡片: 图标 (色块 + glyph)、名称、"新" / "升级" / "融合" 标记、选了之后的等级、描述。
 // 可以点卡片, 也可以按 1 / 2 / 3 (按键在 input.js 里, 通过 pick(i) 进来)。
-import { h, skillIcon } from './dom.js';
-
-const KIND_LABEL = { weapon: '武器', passive: '车辆改装', fusion: '融合技能' };
+import { h, ht, fillRich, skillIcon } from './dom.js';
+import { t, hasText } from '../i18n/index.js';
 
 export function createLevelUp(ui, { SKILLS, onPick }) {
   const root = h('div', 'yk-overlay yk-levelup');
@@ -10,13 +9,13 @@ export function createLevelUp(ui, { SKILLS, onPick }) {
   root.dataset.testid = 'levelup';
   root.appendChild(h('div', 'yk-lu-rays'));
   const head = h('div', 'yk-lu-head');
-  head.appendChild(h('div', 'yk-lu-title', '升级'));
+  head.appendChild(ht('div', 'yk-lu-title', 'lu.title'));
   const sub = h('div', 'yk-lu-sub');
   head.appendChild(sub);
   root.appendChild(head);
   const cards = h('div', 'yk-cards');
   root.appendChild(cards);
-  root.appendChild(h('div', 'yk-lu-tip', '点击卡片, 或按 1 / 2 / 3 选择'));
+  root.appendChild(ht('div', 'yk-lu-tip', 'lu.tip'));
   ui.appendChild(root);
 
   /** @type {HTMLElement[]} */
@@ -45,10 +44,7 @@ export function createLevelUp(ui, { SKILLS, onPick }) {
       cards.textContent = '';
       cardEls = [];
       locked = false;
-      sub.innerHTML = '';
-      sub.append('战车升到 ');
-      sub.appendChild(h('b', '', playerLevel));
-      sub.append(' 级 · 选择一项强化');
+      fillRich(sub, t('lu.sub'), { n: h('b', '', playerLevel) });
       choices.forEach((c, i) => {
         const def = SKILLS[c.id] || {};
         const kind = c.kind || def.kind || 'weapon';
@@ -63,15 +59,15 @@ export function createLevelUp(ui, { SKILLS, onPick }) {
         const top = h('div', 'yk-card-top');
         top.appendChild(h('span', 'yk-card-name', c.name || def.name || c.id));
         // "融合": 一个新的融合技能; "新": 第一次拿到; 其余是 "升级"
-        if (kind === 'fusion' && c.isNew) top.appendChild(h('span', 'yk-tag yk-tag-fusion', '融合'));
-        else if (c.isNew) top.appendChild(h('span', 'yk-tag yk-tag-new', '新'));
-        else top.appendChild(h('span', 'yk-tag yk-tag-up', '升级'));
+        if (kind === 'fusion' && c.isNew) top.appendChild(h('span', 'yk-tag yk-tag-fusion', t('lu.tagFusion')));
+        else if (c.isNew) top.appendChild(h('span', 'yk-tag yk-tag-new', t('lu.tagNew')));
+        else top.appendChild(h('span', 'yk-tag yk-tag-up', t('lu.tagUp')));
         body.appendChild(top);
 
         const meta = h('div', 'yk-card-meta');
-        meta.appendChild(h('span', '', KIND_LABEL[kind] || '强化'));
+        meta.appendChild(h('span', '', t(hasText(`lu.kind.${kind}`) ? `lu.kind.${kind}` : 'lu.kind.other')));
         const max = def.maxLevel || 0;
-        meta.appendChild(h('span', 'yk-lvtxt', max && c.level >= max ? `等级 ${c.level} · 满级` : `等级 ${c.level}`));
+        meta.appendChild(h('span', 'yk-lvtxt', t(max && c.level >= max ? 'lu.lvMax' : 'lu.lv', { n: c.level })));
         if (max > 0 && max <= 8) {
           const pips = h('div', 'yk-pips');
           for (let k = 1; k <= max; k++) pips.appendChild(h('i', 'yk-pip' + (k < c.level ? ' yk-on' : k === c.level ? ' yk-now' : '')));

@@ -11,26 +11,31 @@
  *   cooldown                武器冷却 (乘到 stats.cooldownMul 上, 越小开火越快)
  *   coin                    金币掉落的面值
  */
+import { textProps } from '../i18n/index.js';
 
 /**
+ * name / desc 按当前语言取值 (src/i18n)。
  * @typedef {{id: string, name: string, desc: string, enemyHp: number, enemyDamage: number, density: number,
  *            spawnRate: number, xp: number, cooldown: number, coin: number}} DifficultyDef
  */
 
+/** @param {Omit<DifficultyDef, 'name'|'desc'>} d @returns {Readonly<DifficultyDef>} */
+const def = (d) => Object.freeze(/** @type {DifficultyDef} */ (textProps(d, { name: `difficulty.${d.id}.name`, desc: `difficulty.${d.id}.desc` })));
+
 /** @type {ReadonlyArray<Readonly<DifficultyDef>>} */
 export const DIFFICULTIES = Object.freeze([
-  Object.freeze({
-    id: 'easy', name: '简单', desc: '怪更多、来得更快, 但打人很轻。武器升级更快、开火更密。',
+  def({
+    id: 'easy',
     // 数值是量出来的 (dev/checks/difficulty.mjs): 怪调脆的话会被瞬间清空, 屏幕反而变空, 所以血量是略微调高的;
     // 每只怪掉的金币调低, 因为击杀数约为普通档的 3 倍, 这样一局的总收入与普通档相近。
     enemyHp: 1.3, enemyDamage: 0.3, density: 1.42, spawnRate: 3, xp: 1.5, cooldown: 0.85, coin: 0.25,
   }),
-  Object.freeze({
-    id: 'normal', name: '普通', desc: '标准难度。',
+  def({
+    id: 'normal',
     enemyHp: 1, enemyDamage: 1, density: 1, spawnRate: 1, xp: 1, cooldown: 1, coin: 1,
   }),
-  Object.freeze({
-    id: 'hard', name: '困难', desc: '怪更硬、打人更疼、来得更快。每只怪掉的金币 ×1.5。',
+  def({
+    id: 'hard',
     enemyHp: 1.6, enemyDamage: 1.5, density: 1, spawnRate: 1.2, xp: 1, cooldown: 1, coin: 1.5,
   }),
 ]);

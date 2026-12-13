@@ -1,11 +1,12 @@
 // @ts-check
 /**
- * meta — 局外的汽车升级 (车库) 逻辑。不碰 DOM, 能在 Node 里跑。
+ * meta — 局外的汽车升级 (车库) 逻辑。不碰 DOM, 能在 Node 里跑。给玩家看的文字都从 src/i18n 取。
  * 契约见 SPEC.md 5.1。
  */
+import { t, textProps } from '../i18n/index.js';
 
 export const SAVE_KEY = 'ylkb.save.v1';
-/** 设置 (目前只有难度) 单独存一个键: 存档格式和玩家已有的存档都不用动。 */
+/** 设置 (难度、语言) 单独存一个键: 存档格式和玩家已有的存档都不用动。 */
 export const SETTINGS_KEY = 'ylkb.settings.v1';
 export const SAVE_VERSION = 1;
 export const START_COINS = 200;
@@ -29,14 +30,17 @@ export const STAGE_COUNT = 5;
  * @typedef {{getItem(key: string): string|null, setItem(key: string, value: string): void, removeItem(key: string): void}} StorageLike
  */
 
+/** name / glyph / desc 按当前语言从 src/i18n 的表里取 (part.<id>.name / .glyph / .desc)。 @param {PartId} id @param {string} color @returns {Readonly<PartDef>} */
+const partDef = (id, color) => Object.freeze(/** @type {PartDef} */ (textProps({ id, color }, { name: `part.${id}.name`, glyph: `part.${id}.glyph`, desc: `part.${id}.desc` })));
+
 /** @type {ReadonlyArray<Readonly<PartDef>>} 顺序同 SPEC 2.2 的表 */
 export const PARTS = Object.freeze([
-  Object.freeze({ id: 'weapon', name: '武器系统', glyph: '炮', color: '#e2553d', desc: '换装更大的车顶主炮, 全部武器的攻击力提高。' }),
-  Object.freeze({ id: 'armor', name: '装甲', glyph: '甲', color: '#8fa3b5', desc: '加焊钢板和护栏, 最大生命和减伤提高。' }),
-  Object.freeze({ id: 'engine', name: '引擎', glyph: '擎', color: '#ff9a2f', desc: '增压引擎, 跑得更快, 技能冷却更短。' }),
-  Object.freeze({ id: 'tires', name: '轮胎与撞角', glyph: '轮', color: '#d0a45c', desc: '越野胎和车头撞角, 撞到怪直接造成伤害。' }),
-  Object.freeze({ id: 'radar', name: '雷达磁铁', glyph: '磁', color: '#4fc3f7', desc: '拾取范围更大, 获得的经验更多。' }),
-  Object.freeze({ id: 'scope', name: '瞄准电脑', glyph: '瞄', color: '#c58bff', desc: '暴击率和暴击伤害提高。' }),
+  partDef('weapon', '#e2553d'),
+  partDef('armor', '#8fa3b5'),
+  partDef('engine', '#ff9a2f'),
+  partDef('tires', '#d0a45c'),
+  partDef('radar', '#4fc3f7'),
+  partDef('scope', '#c58bff'),
 ]);
 
 /** @type {ReadonlyArray<PartId>} */
@@ -82,40 +86,29 @@ export const BALANCE = Object.freeze({
   extraStartSkill: 'missile',
 });
 
+/**
+ * name / desc / perkName / perk 按当前语言从 src/i18n 的表里取 (tier.<n>.name / .desc / .perkName / .perk)。
+ * 注意: 这些文字里写了数字 (例如 "×1.2"、"+40"), 改 statMul 或 BALANCE.ramPerkBase 时五张语言表都要跟着改。
+ * @param {Omit<TierDef, 'name'|'desc'|'perkName'|'perk'>} d @returns {Readonly<TierDef>}
+ */
+const tierDef = (d) => Object.freeze(/** @type {TierDef} */ (textProps(d, {
+  name: `tier.${d.tier}.name`, desc: `tier.${d.tier}.desc`, perkName: `tier.${d.tier}.perkName`, perk: `tier.${d.tier}.perk`,
+})));
+
 /** @type {ReadonlyArray<Readonly<TierDef>>} cost = 升到这一阶要花的金币 (T1 为 0) */
 export const TIERS = Object.freeze([
-  Object.freeze({
-    tier: 1, name: '破旧轿车', desc: '路边捡来的旧轿车, 锈迹斑斑, 但还能跑。',
-    partCap: 5, cost: 0, perkName: '车载机枪', perk: '车载机枪: 开局自带机枪扫射',
-    statMul: 1, speedMul: 1, coinMul: 1,
-  }),
-  Object.freeze({
-    tier: 2, name: '改装皮卡', desc: '换上皮卡底盘, 货斗里架起主炮。攻击、生命、撞击 ×1.2。',
-    partCap: 10, cost: 1000, perkName: '加装撞角', perk: '加装撞角: 撞击伤害基础值 +40',
-    statMul: 1.2, speedMul: 1.03, coinMul: 1.1,
-  }),
-  Object.freeze({
-    tier: 3, name: '武装越野', desc: '防滚架越野车, 能挂更多武器。攻击、生命、撞击 ×1.45。',
-    partCap: 15, cost: 3500, perkName: '扩展武器架', perk: '扩展武器架: 武器技能槽 +1',
-    statMul: 1.45, speedMul: 1.06, coinMul: 1.2,
-  }),
-  Object.freeze({
-    tier: 4, name: '装甲战车', desc: '六轮全钢车体, 自带维修机组。攻击、生命、撞击 ×1.7。',
-    partCap: 20, cost: 8000, perkName: '自动修复', perk: '自动修复: 每秒回复 1% 最大生命',
-    statMul: 1.7, speedMul: 1.09, coinMul: 1.35,
-  }),
-  Object.freeze({
-    tier: 5, name: '末日堡垒', desc: '八轮移动堡垒, 废土上的终极座驾。攻击、生命、撞击 ×2。',
-    partCap: 25, cost: 16000, perkName: '移动军火库', perk: '移动军火库: 开局多带一个技能 (导弹)',
-    statMul: 2, speedMul: 1.12, coinMul: 1.5,
-  }),
+  tierDef({ tier: 1, partCap: 5, cost: 0, statMul: 1, speedMul: 1, coinMul: 1 }),
+  tierDef({ tier: 2, partCap: 10, cost: 1000, statMul: 1.2, speedMul: 1.03, coinMul: 1.1 }),
+  tierDef({ tier: 3, partCap: 15, cost: 3500, statMul: 1.45, speedMul: 1.06, coinMul: 1.2 }),
+  tierDef({ tier: 4, partCap: 20, cost: 8000, statMul: 1.7, speedMul: 1.09, coinMul: 1.35 }),
+  tierDef({ tier: 5, partCap: 25, cost: 16000, statMul: 2, speedMul: 1.12, coinMul: 1.5 }),
 ]);
 
 const r1 = (/** @type {number} */ v) => Math.round(v * 10) / 10;
 const r2 = (/** @type {number} */ v) => Math.round(v * 100) / 100;
 const r3 = (/** @type {number} */ v) => Math.round(v * 1000) / 1000;
-/** 去掉浮点噪声后的百分数文本, 例如 0.018*3 → "5.4" */
-const pct = (/** @type {number} */ v) => String(r1(v * 100));
+/** 去掉浮点噪声后的百分数, 例如 0.018*3 → 5.4 */
+const pctN = (/** @type {number} */ v) => r1(v * 100);
 
 /** @param {number} tier */
 function clampTier(tier) {
@@ -146,15 +139,19 @@ export function partCostAt(id, level) {
  */
 export function partEffectText(id, level) {
   const L = Math.max(0, Math.floor(Number(level) || 0));
+  const B = BALANCE;
+  /** @type {Record<string, number>|null} 这一级的数字; 句式在 src/i18n 的 part.<id>.effect 里 */
+  let args = null;
   switch (id) {
-    case 'weapon': return `攻击力 +${pct(BALANCE.weapon.attack * L)}%`;
-    case 'armor': return `生命 +${pct(BALANCE.armor.maxHp * L)}%, 减伤 ${pct(BALANCE.armor.damageReduction * L)}%`;
-    case 'engine': return `移速 +${pct(BALANCE.engine.speed * L)}%, 冷却 -${pct(BALANCE.engine.cooldown * L)}%`;
-    case 'tires': return `撞击伤害 +${BALANCE.tires.ram * L}`;
-    case 'radar': return `拾取范围 +${pct(BALANCE.radar.pickup * L)}%, 经验 +${pct(BALANCE.radar.xp * L)}%`;
-    case 'scope': return `暴击率 +${pct(BALANCE.scope.critChance * L)}%, 暴击伤害 +${pct(BALANCE.scope.critMul * L)}%`;
+    case 'weapon': args = { a: pctN(B.weapon.attack * L) }; break;
+    case 'armor': args = { a: pctN(B.armor.maxHp * L), b: pctN(B.armor.damageReduction * L) }; break;
+    case 'engine': args = { a: pctN(B.engine.speed * L), b: pctN(B.engine.cooldown * L) }; break;
+    case 'tires': args = { a: B.tires.ram * L }; break;
+    case 'radar': args = { a: pctN(B.radar.pickup * L), b: pctN(B.radar.xp * L) }; break;
+    case 'scope': args = { a: pctN(B.scope.critChance * L), b: pctN(B.scope.critMul * L) }; break;
     default: return '';
   }
+  return t(`part.${id}.effect`, args);
 }
 
 /**
@@ -293,13 +290,23 @@ export function createMeta(storage = defaultStorage()) {
   /** @type {Save} */
   let save = load();
 
-  /** @returns {{difficulty: string}} 读不到或损坏时给默认值, 不抛异常 */
+  /** @returns {{difficulty: string, lang: string}} 读不到或损坏时给默认值, 不抛异常。lang 为空 = 玩家没选过语言 */
   function loadSettings() {
+    const out = { difficulty: 'normal', lang: '' };
     try {
       const d = JSON.parse(store.getItem(SETTINGS_KEY) || 'null');
-      if (d && typeof d === 'object' && !Array.isArray(d) && typeof d.difficulty === 'string' && d.difficulty.length <= 32) return { difficulty: d.difficulty };
+      if (d && typeof d === 'object' && !Array.isArray(d)) {
+        if (typeof d.difficulty === 'string' && d.difficulty.length <= 32) out.difficulty = d.difficulty;
+        if (typeof d.lang === 'string' && d.lang.length <= 16) out.lang = d.lang;
+      }
     } catch { /* 损坏: 用默认值 */ }
-    return { difficulty: 'normal' };
+    return out;
+  }
+  function saveSettings() {
+    /** @type {{difficulty: string, lang?: string}} */
+    const d = { difficulty: settings.difficulty };
+    if (settings.lang) d.lang = settings.lang;
+    try { store.setItem(SETTINGS_KEY, JSON.stringify(d)); } catch { /* 存储不可用: 只留在内存里 */ }
   }
   let settings = loadSettings();
 
@@ -323,12 +330,12 @@ export function createMeta(storage = defaultStorage()) {
 
   /** @returns {{ok: boolean, reason?: string, cost: number}} */
   function canTierUp() {
-    if (save.tier >= MAX_TIER) return { ok: false, reason: '已是最高阶级', cost: 0 };
+    if (save.tier >= MAX_TIER) return { ok: false, reason: t('tierup.max'), cost: 0 };
     const cost = TIERS[save.tier].cost;
     const cap = partCap();
     const lacking = PARTS.filter((p) => save.parts[p.id] < cap).map((p) => p.name);
-    if (lacking.length) return { ok: false, reason: `部件未到 ${cap} 级: ${lacking.join('、')}`, cost };
-    if (save.coins < cost) return { ok: false, reason: `金币不足, 还差 ${cost - save.coins}`, cost };
+    if (lacking.length) return { ok: false, reason: t('tierup.lacking', { cap, list: lacking.join(t('list.sep')) }), cost };
+    if (save.coins < cost) return { ok: false, reason: t('tierup.coins', { n: cost - save.coins }), cost };
     return { ok: true, cost };
   }
 
@@ -442,11 +449,22 @@ export function createMeta(storage = defaultStorage()) {
     /** @param {string} id */
     setDifficulty(id) {
       if (typeof id !== 'string' || !id || id.length > 32 || id === settings.difficulty) return;
-      settings = { difficulty: id };
-      try { store.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* 存储不可用: 只留在内存里 */ }
+      settings.difficulty = id;
+      saveSettings();
       for (const fn of [...listeners]) {
         try { fn(); } catch { /* 监听者的错误不影响设置 */ }
       }
+    },
+
+    /** 玩家选的语言 id (SPEC M16); 没选过是空字符串。meta 不认识具体有哪些语言, 只负责存。 */
+    language() {
+      return settings.lang;
+    },
+    /** @param {string} id */
+    setLanguage(id) {
+      if (typeof id !== 'string' || !id || id.length > 16 || id === settings.lang) return;
+      settings.lang = id;
+      saveSettings();
     },
 
     /** 清档, 回到新存档。 */

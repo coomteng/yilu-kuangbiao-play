@@ -16,6 +16,7 @@
  *   xpMul         经验晶体的面值倍率 (后面的关怪多, 调低一些, 免得升级太快)
  *   ground        render 用的地面配色提示
  */
+import { textProps } from '../i18n/index.js';
 
 /**
  * @typedef {Object} StageDef
@@ -43,10 +44,10 @@
  * @property {{base:string, detail:string}} ground
  */
 
-/** @type {StageDef[]} */
-export const STAGES = [
+/** name / desc 按当前语言取值 (src/i18n 的 stage.<id>.name / .desc)。 @type {StageDef[]} */
+export const STAGES = /** @type {any[]} */ ([
   {
-    id: 1, name: '废土公路', desc: '行尸成群的旧公路。练手的地方。',
+    id: 1,
     duration: 150, clearBonus: 80,
     hpMul: 1, dmgMul: 0.8, speedMul: 1, hpGrowth: 6, coinMul: 1, xpMul: 1,
     density: [[0, 30], [20, 80], [50, 180], [85, 280], [120, 360], [150, 420]],
@@ -70,7 +71,7 @@ export const STAGES = [
     ground: { base: '#2b3542', detail: '#39465a' },
   },
   {
-    id: 2, name: '废弃城区', desc: '喷吐者盘踞的街区, 注意远处飞来的酸液。',
+    id: 2,
     duration: 180, clearBonus: 180,
     hpMul: 2.2, dmgMul: 1.4, speedMul: 1.04, hpGrowth: 6, coinMul: 1.3, xpMul: 0.7,
     density: [[0, 40], [20, 120], [60, 300], [110, 450], [150, 520], [180, 540]],
@@ -94,7 +95,7 @@ export const STAGES = [
     ground: { base: '#2e3440', detail: '#414a5c' },
   },
   {
-    id: 3, name: '沙暴矿场', desc: '巨尸和自爆者混在沙暴里冲过来。',
+    id: 3,
     duration: 200, clearBonus: 350,
     hpMul: 4.5, dmgMul: 2.4, speedMul: 1.08, hpGrowth: 6, coinMul: 1.8, xpMul: 0.6,
     density: [[0, 50], [20, 140], [60, 340], [120, 500], [170, 570], [200, 590]],
@@ -118,7 +119,7 @@ export const STAGES = [
     ground: { base: '#3a372f', detail: '#51493a' },
   },
   {
-    id: 4, name: '冰封港口', desc: '尸潮更密, 精英成队出现。',
+    id: 4,
     duration: 220, clearBonus: 650,
     hpMul: 9, dmgMul: 4.5, speedMul: 1.12, hpGrowth: 6, coinMul: 2.5, xpMul: 0.55,
     density: [[0, 60], [20, 170], [60, 380], [120, 540], [180, 590], [220, 600]],
@@ -143,7 +144,7 @@ export const STAGES = [
     ground: { base: '#2a3b4a', detail: '#3f566a' },
   },
   {
-    id: 5, name: '末日堡垒', desc: '最后的尸巢。没有改装到位的战车有去无回。',
+    id: 5,
     duration: 240, clearBonus: 1200,
     hpMul: 19, dmgMul: 8.5, speedMul: 1.16, hpGrowth: 6, coinMul: 3.5, xpMul: 0.5,
     density: [[0, 80], [20, 200], [60, 420], [120, 560], [180, 600], [240, 600]],
@@ -168,4 +169,5 @@ export const STAGES = [
     boss: 'doomlord',
     ground: { base: '#33293a', detail: '#4a3a54' },
   },
-];
+]);
+for (const s of STAGES) textProps(s, { name: `stage.${s.id}.name`, desc: `stage.${s.id}.desc` });

@@ -72,7 +72,7 @@ function byDistToSortPoint(a, b) {
  */
 export function createGame({ stageId = 1, carStats, skillSystem, seed = 1, noSpawn = false, difficulty } = {}) {
   const baseStage = STAGES.find((s) => s.id === stageId);
-  if (!baseStage) throw new Error(`createGame: 未知的关卡 stageId=${stageId}`);
+  if (!baseStage) throw new Error(`createGame: unknown stage, stageId=${stageId}`);
   const diff = getDifficulty(difficulty);
   const stage = applyDifficulty(baseStage, diff);
   const skills = skillSystem || NOOP_SKILLS;
@@ -303,7 +303,7 @@ export function createGame({ stageId = 1, carStats, skillSystem, seed = 1, noSpa
    */
   function spawnEnemy(type, x, y, opts) {
     const def = ENEMY_TYPES[type];
-    if (!def) throw new Error(`spawnEnemy: 未知的怪物类型 ${type}`);
+    if (!def) throw new Error(`spawnEnemy: unknown enemy type ${type}`);
     const elite = !!(opts && opts.elite) && !def.boss;
     const isBoss = !!def.boss;
     let prog = state.time / stage.duration;

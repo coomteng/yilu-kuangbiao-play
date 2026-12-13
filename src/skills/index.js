@@ -8,12 +8,13 @@
 import { WEAPONS } from './weapons.js';
 import { FUSIONS } from './fusions.js';
 import { PASSIVES, PASSIVE_SLOTS } from './passives.js';
+import { t, textProps } from '../i18n/index.js';
 
 /**
  * @typedef {object} SkillDef
  * @property {string} id
- * @property {string} name
- * @property {string} glyph   一个汉字
+ * @property {string} name    随当前语言变 (src/i18n)
+ * @property {string} glyph   图标上的字: 中文是一个汉字, 其他语言是 1~2 个字母 (随当前语言变)
  * @property {string} color
  * @property {string} element
  * @property {'weapon'|'passive'|'fusion'} kind
@@ -40,32 +41,38 @@ const PASSIVE_IMPL = {};
 /** @type {Record<string, SkillDef>} */
 const defs = {};
 
-/** @param {string[]} descs */
-function levelDescFn(descs) {
-  return (level) => descs[Math.max(1, Math.min(descs.length, Math.floor(level) || 1)) - 1];
+/** @param {number} level @param {number} max */
+const clampLevel = (level, max) => Math.max(1, Math.min(max, Math.floor(level) || 1));
+
+/**
+ * 建一个技能定义。name / glyph / desc 和 levelDesc() 的文字按当前语言从 src/i18n 的表里取。
+ * @param {{id:string, color:string, element:string, kind:'weapon'|'passive'|'fusion', maxLevel:number, fusionOf?:[string, string]}} base
+ * @param {(level:number) => string} levelDesc
+ * @returns {SkillDef}
+ */
+function makeDef(base, levelDesc) {
+  const key = `skill.${base.id}`;
+  const def = textProps({ ...base, levelDesc }, { name: `${key}.name`, glyph: `${key}.glyph`, desc: `${key}.desc` });
+  return /** @type {SkillDef} */ (Object.freeze(def));
 }
 
-for (const w of WEAPONS) {
+for (const w of [...WEAPONS, ...FUSIONS]) {
   IMPL[w.id] = w;
-  defs[w.id] = Object.freeze({
-    id: w.id, name: w.name, glyph: w.glyph, color: w.color, element: w.element,
-    kind: 'weapon', maxLevel: w.levels.length, desc: w.desc, levelDesc: levelDescFn(w.levelDescs),
-  });
-}
-for (const f of FUSIONS) {
-  IMPL[f.id] = f;
-  defs[f.id] = Object.freeze({
-    id: f.id, name: f.name, glyph: f.glyph, color: f.color, element: f.element,
-    kind: 'fusion', maxLevel: f.levels.length, desc: f.desc, levelDesc: levelDescFn(f.levelDescs),
-    fusionOf: /** @type {[string, string]} */ (Object.freeze([f.fusionOf[0], f.fusionOf[1]])),
-  });
+  const max = w.levels.length;
+  const f = /** @type {any} */ (w).fusionOf;
+  defs[w.id] = makeDef(
+    f
+      ? { id: w.id, color: w.color, element: w.element, kind: 'fusion', maxLevel: max, fusionOf: /** @type {[string, string]} */ (Object.freeze([f[0], f[1]])) }
+      : { id: w.id, color: w.color, element: w.element, kind: 'weapon', maxLevel: max },
+    (level) => t(`skill.${w.id}.lv${clampLevel(level, max)}`),
+  );
 }
 for (const p of PASSIVES) {
   PASSIVE_IMPL[p.id] = p;
-  defs[p.id] = Object.freeze({
-    id: p.id, name: p.name, glyph: p.glyph, color: p.color, element: 'physical',
-    kind: 'passive', maxLevel: p.maxLevel, desc: p.desc, levelDesc: p.levelDesc,
-  });
+  defs[p.id] = makeDef(
+    { id: p.id, color: p.color, element: 'physical', kind: 'passive', maxLevel: p.maxLevel },
+    (level) => t(`skill.${p.id}.lv`, p.levelArgs(level)),
+  );
 }
 
 /** 全部技能定义。键的顺序: 武器 (同 SPEC 2.3 的表) → 融合 → 被动。 @type {Record<string, SkillDef>} */
@@ -87,7 +94,7 @@ function makeChoice(def, level, isNew) {
   return {
     id: def.id, kind: def.kind, name: def.name,
     desc: def.kind === 'fusion' && isNew
-      ? `融合 ${SKILLS[def.fusionOf[0]].name} + ${SKILLS[def.fusionOf[1]].name}: ${def.levelDesc(level)}`
+      ? t('skill.fusionCard', { a: SKILLS[def.fusionOf[0]].name, b: SKILLS[def.fusionOf[1]].name, desc: def.levelDesc(level) })
       : def.levelDesc(level),
     glyph: def.glyph, color: def.color, level, isNew,
   };

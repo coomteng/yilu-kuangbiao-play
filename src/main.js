@@ -7,6 +7,7 @@
 //   timescale=4     加速                         grant=ghostskull:5,thunder:3   开局给技能
 //   difficulty=easy 这次打开用这个难度 (easy / normal / hard), 不改存下来的设置
 //   renderer=2d     强制用 Canvas 2D 画 (默认: 能用 WebGL 就用 WebGL)          quality=0.6  固定画质, 不自动调
+//   lang=de         这次打开用这种语言 (zh / en / de / fr / it), 不改存下来的设置; 不给就用上次选的, 再不然看浏览器语言
 //   stub=1          用 src/render/_stub 的假模拟 (画面自查 / 压力测试)          debug=1  显示帧率和渲染耗时
 import * as realCore from './core/index.js';
 import * as realSkills from './skills/index.js';
@@ -18,6 +19,7 @@ import { createLevelUp } from './ui/levelup.js';
 import { createPause, createResult } from './ui/overlays.js';
 import { createInput } from './ui/input.js';
 import { createAutoPlay } from './ui/autoplay.js';
+import { LANGS, t, getLang, setLang, pickLang, fmtNum } from './i18n/index.js';
 
 const MAX_STEPS_PER_FRAME = 5; // SPEC 5.6: 每帧最多补 5 步 (加速时按倍数放宽, 见 frame())
 const STEP_BUDGET_MS = 30; // 一帧里模拟最多占用的时间, 防止越补越慢
@@ -43,13 +45,16 @@ function parseParams() {
   return {
     seed: num('seed'), autoplay: flag('autoplay'), stage: num('stage'), coins: num('coins'),
     timescale: num('timescale'), grant, stub: flag('stub'), debug: flag('debug'), dpr: num('dpr'), q,
-    difficulty: q.get('difficulty') || null,
+    difficulty: q.get('difficulty') || null, lang: q.get('lang') || null,
     renderer: q.get('renderer') || null, quality: num('quality'), numbers: q.get('numbers') || null, carcache: q.get('carcache'), carfps: num('carfps'),
   };
 }
 
 async function boot() {
   const params = parseParams();
+  // 先按链接参数和浏览器语言定一个语言 (这时还没读到"上次选的"): 万一后面启动失败, 报错也是玩家看得懂的语言
+  const browserLangs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+  setLang(pickLang({ query: params.lang, languages: browserLangs }));
 
   // ---- 模块: 默认用真模块; ?stub=1 换成假的模拟 (车库和存档始终是真的)
   let core = realCore;
@@ -61,7 +66,7 @@ async function boot() {
   }
   const { STAGES, ENEMY_TYPES, createGame } = core;
   // 难度 (SPEC M14): 假模块没有难度表, 那时只有"普通"
-  const DIFFICULTIES = core.DIFFICULTIES || [{ id: 'normal', name: '普通', desc: '' }];
+  const DIFFICULTIES = core.DIFFICULTIES || [{ id: 'normal', get name() { return t('difficulty.normal.name'); }, desc: '' }];
   const difficultyDef = (id) => DIFFICULTIES.find((d) => d.id === id) || DIFFICULTIES.find((d) => d.id === 'normal') || DIFFICULTIES[0];
   const DT = core.DT || 1 / 60;
   const VIEW_W = core.VIEW_W || 720;
@@ -69,6 +74,16 @@ async function boot() {
   const { SKILLS, createSkillSystem } = skillsMod;
 
   const meta = createMeta();
+
+  // ---- 语言 (SPEC M16): 链接里的 ?lang= > 上次在车库里选的 > 浏览器语言 > 英文
+  /** 把当前语言写到页面上: <html lang> (样式按它区分中文和拉丁文字的排版) 和标签页标题 */
+  function applyLang() {
+    const def = LANGS.find((l) => l.id === getLang());
+    if (def) document.documentElement.lang = def.htmlLang;
+    document.title = t('app.title');
+  }
+  setLang(pickLang({ query: params.lang, saved: typeof meta.language === 'function' ? meta.language() : '', languages: browserLangs }));
+  applyLang();
   if (params.coins !== null) {
     const want = Math.max(0, Math.floor(params.coins));
     if (typeof meta.debugSet === 'function') meta.debugSet({ coins: want });
@@ -180,7 +195,23 @@ async function boot() {
     battleEl.hidden = true;
     garageEl.hidden = false;
     if (garage) garage.refresh();
-    else garage = mountGarage(garageEl, meta, { stages: STAGES, difficulties: DIFFICULTIES.length > 1 ? DIFFICULTIES : undefined, onStart: (id) => startStage(id) });
+    else mountGarageView();
+  }
+  function mountGarageView() {
+    garage = mountGarage(garageEl, meta, {
+      stages: STAGES, difficulties: DIFFICULTIES.length > 1 ? DIFFICULTIES : undefined, onStart: (id) => startStage(id),
+      languages: LANGS, language: getLang(), onLanguage: (id) => changeLang(id),
+    });
+  }
+  /** 玩家在车库里换语言: 记住, 然后把车库按新语言重建 (战斗界面里固定的文字会自己跟着变, 见 ui/dom.js 的 ht) */
+  function changeLang(id) {
+    if (!setLang(id)) return;
+    if (typeof meta.setLanguage === 'function') meta.setLanguage(id);
+    applyLang();
+    if (screen === 'garage' && garage) {
+      garage.destroy();
+      mountGarageView();
+    }
   }
 
   /** 开始一局。@param {number} stageId @returns {boolean} */
@@ -239,7 +270,7 @@ async function boot() {
     paused = !!on;
     if (paused) {
       input.reset();
-      pauseMenu.show(`第 ${stage.id} 关 · ${stage.name}${diffSuffix()}`);
+      pauseMenu.show(t('stage.title', { n: stage.id, name: stage.name }) + diffSuffix());
     } else {
       pauseMenu.hide();
     }
@@ -411,7 +442,12 @@ async function boot() {
         fpsN = 0;
         fpsT = 0;
         const rs = renderer.stats;
-        hud.setDebug(`${fps.toFixed(0)} 帧/秒  渲染 ${rs.avgMs.toFixed(2)} 毫秒  画质 ${quality.toFixed(2)}  ${isGL ? 'WebGL ' + rs.drawCalls + ' 批 ' + rs.quads + ' 块' : 'Canvas 2D'}\n怪 ${rs.enemies}/${state.enemies.length}  弹 ${rs.projectiles}/${state.projectiles.length}\n数字 ${rs.numbers}  粒子 ${rs.particles}  特效 ${rs.fx}`);
+        const backendText = isGL ? t('debug.gl', { calls: rs.drawCalls, quads: rs.quads }) : 'Canvas 2D';
+        hud.setDebug([
+          t('debug.line1', { fps: fps.toFixed(0), ms: fmtNum(rs.avgMs.toFixed(2)), q: fmtNum(quality.toFixed(2)), backend: backendText }),
+          t('debug.line2', { a: rs.enemies, b: state.enemies.length, c: rs.projectiles, d: state.projectiles.length }),
+          t('debug.line3', { n: rs.numbers, p: rs.particles, f: rs.fx }),
+        ].join('\n'));
       }
     }
   }
@@ -455,8 +491,18 @@ async function boot() {
     isPaused: () => paused,
     getQuality: () => quality,
     getDifficulty: () => difficulty.id,
+    getLang: () => getLang(),
+    setLang: (id) => changeLang(id),
+    t,
     renderErrorCount: () => renderErrors,
     backToGarage: () => showGarage(),
+    /** 自查用: 把指定的几张卡摆到三选一界面上 (不改对局; 要在对局处于三选一时调用, 否则下一帧就被收起)。list: [[技能 id, 等级], ...] */
+    debugShowLevelUp: (list) => levelup.show(list.map(([id, level]) => {
+      const d = SKILLS[id];
+      const fuse = d.kind === 'fusion' && level === 1;
+      const desc = fuse ? t('skill.fusionCard', { a: SKILLS[d.fusionOf[0]].name, b: SKILLS[d.fusionOf[1]].name, desc: d.levelDesc(level) }) : d.levelDesc(level);
+      return { id, kind: d.kind, name: d.name, desc, glyph: d.glyph, color: d.color, level, isNew: level === 1 };
+    }), 99),
     stubbed: params.stub,
   };
 
@@ -477,7 +523,7 @@ boot().catch((err) => {
   const el = document.getElementById('boot');
   if (el) {
     el.classList.add('yk-err');
-    el.textContent = '启动失败: ' + (err && err.message ? err.message : String(err));
+    el.textContent = t('boot.failed', { msg: err && err.message ? err.message : String(err) });
   }
   throw err;
 });
