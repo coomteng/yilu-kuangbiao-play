@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>一路狂飙 · 车库演示</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #08090b; }
+  #app { height: 100%; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+// 只属于 garage 工人的演示页: 挂载车库, 假的 stages。
+// URL 参数: ?coins=N&tier=N&parts=N&unlocked=N  直接设状态 (不写 localStorage, 除非带 &persist=1)
+//           &scroll=N  挂载后把列表滚到 N 像素 (截图用)
+import { createMeta, createMemoryStorage } from './index.js';
+import { mountGarage } from './garageView.js';
+
+const q = new URLSearchParams(location.search);
+const num = (k) => (q.has(k) ? Number(q.get(k)) : undefined);
+const meta = createMeta(q.get('persist') ? localStorage : createMemoryStorage());
+if (q.has('tier') || q.has('parts') || q.has('coins') || q.has('unlocked')) {
+  meta.debugSet({ tier: num('tier'), parts: num('parts'), coins: num('coins'), stageUnlocked: num('unlocked') });
+}
+const stages = [
+  { id: 1, name: '废弃公路', desc: '行尸游荡的公路, 适合练手。约 150 秒。' },
+  { id: 2, name: '死寂小镇', desc: '疾跑者成群出没。' },
+  { id: 3, name: '毒雾工厂', desc: '喷吐者和自爆者的地盘。' },
+  { id: 4, name: '沦陷都市', desc: '巨尸横行。' },
+  { id: 5, name: '末日核心', desc: '一切的源头。约 240 秒。' },
+];
+const log = [];
+const view = mountGarage(document.getElementById('app'), meta, {
+  stages,
+  onStart: (id) => { log.push(id); document.title = '出发: 第 ' + id + ' 关'; },
+});
+window.__garDemo = { meta, view, log };
+if (q.has('scroll')) {
+  const apply = () => { document.querySelector('.gar-scroll').scrollTop = Number(q.get('scroll')); };
+  apply();
+  for (const ms of [0, 100, 400]) setTimeout(apply, ms);
+  addEventListener('resize', apply);
+}
+// &fx=tierup / &fx=upgrade: 挂载 0.3 秒后自动点一次进阶 / 升级武器 (截演出用)
+if (q.get('fx') === 'tierup') setTimeout(() => document.querySelector('[data-testid="tier-up"]').click(), 300);
+if (q.get('fx') === 'upgrade') setTimeout(() => document.querySelector('[data-testid="upgrade-weapon"]').click(), 300);
+</script>
+</body>
+</html>

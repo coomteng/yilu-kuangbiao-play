@@ -1,0 +1,221 @@
+/* 《一路狂飙》战斗界面的样式。车库界面的样式在 src/meta/garageView.js 里 (前缀 gar-), 这里只管 yk- 前缀。
+   #ui 是一个 720×1280 的盒子, 用 transform 缩放到和画布一样大, 所以下面的尺寸全部是"逻辑像素"。 */
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #08090b;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  font-family: "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", system-ui, sans-serif;
+  color: #ece5d3;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#app { position: fixed; inset: 0; }
+.screen { position: absolute; inset: 0; }
+.screen[hidden] { display: none; }
+#boot {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 15px; letter-spacing: 3px; color: #8f96a0; pointer-events: none;
+}
+#boot.yk-err { color: #ff6a5a; padding: 24px; text-align: center; letter-spacing: 0; line-height: 1.6; pointer-events: auto; user-select: text; }
+
+#battle { background: #050608; touch-action: none; }
+#frame { position: absolute; overflow: hidden; background: #2b3542; box-shadow: 0 0 60px rgba(0, 0, 0, .8); }
+#game { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+#ui {
+  position: absolute; left: 0; top: 0; width: 720px; height: 1280px; transform-origin: 0 0;
+  font-size: 24px; line-height: 1.25; pointer-events: none; overflow: hidden;
+  --yk-haz: #f2c230; --yk-rust: #e0612a; --yk-txt: #ece5d3; --yk-dim: #9aa2ad; --yk-panel: #1a1e25; --yk-line: #3a424d;
+}
+#ui * { box-sizing: border-box; }
+#ui button {
+  font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer;
+  touch-action: manipulation; -webkit-appearance: none; appearance: none; pointer-events: auto;
+}
+
+/* ------------------------------------------------------------ HUD */
+.yk-hud { position: absolute; inset: 0; }
+.yk-hud[hidden] { display: none; }
+.yk-shade { position: absolute; left: 0; right: 0; top: 0; height: 190px; background: linear-gradient(180deg, rgba(5, 7, 10, .72), rgba(5, 7, 10, 0)); }
+
+.yk-xp { position: absolute; left: 0; right: 0; top: 0; height: 16px; background: #0b0d11; border-bottom: 2px solid #000; }
+.yk-xp-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #2bd3ff, #7dffb0); box-shadow: 0 0 12px rgba(80, 230, 255, .7); }
+.yk-topleft { position: absolute; left: 14px; top: 28px; display: flex; align-items: center; gap: 12px; }
+.yk-level {
+  flex: none; min-width: 96px; height: 46px; padding: 0 14px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  background: linear-gradient(180deg, #ffe36a, #e89a1c); color: #1c1203; font-weight: 900; font-style: italic;
+  box-shadow: 0 3px 0 #7a4a06, 0 0 0 2px #1c1203;
+}
+.yk-level small { font-size: 19px; font-style: normal; font-weight: 800; }
+.yk-level b { font-size: 30px; line-height: 1; }
+.yk-level.yk-pop { animation: yk-pop .45s ease-out; }
+@keyframes yk-pop { 0% { transform: scale(1.32); filter: brightness(2); } 100% { transform: scale(1); } }
+
+.yk-hp { position: relative; flex: none; width: 228px; height: 42px; }
+.yk-hp-bar { position: absolute; inset: 0; border-radius: 7px; background: #15090a; box-shadow: 0 0 0 2px #000, inset 0 0 0 2px rgba(255, 255, 255, .08); overflow: hidden; }
+.yk-hp-lag { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: #ffe9c2; transition: width .5s ease-out .15s; }
+.yk-hp-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: linear-gradient(180deg, #8dff6a, #2fae3a); }
+.yk-hp-fill.yk-mid { background: linear-gradient(180deg, #ffe36a, #e8961c); }
+.yk-hp-fill.yk-low { background: linear-gradient(180deg, #ff7a5a, #c5221c); }
+.yk-hp-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-left: 34px; font-size: 23px; font-weight: 900; color: #fff; text-shadow: 0 2px 0 #000, 0 0 5px #000; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.yk-hp-tag { position: absolute; left: 8px; top: 0; bottom: 0; display: flex; align-items: center; font-size: 17px; font-weight: 900; color: rgba(255, 255, 255, .85); text-shadow: 0 1px 0 #000; }
+
+.yk-chips { position: absolute; left: 14px; top: 86px; display: flex; gap: 10px; }
+.yk-chip { height: 38px; padding: 0 14px 0 10px; border-radius: 19px; display: flex; align-items: center; gap: 8px; background: rgba(6, 8, 11, .72); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .13); font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.yk-chip i { font-style: normal; font-size: 18px; color: var(--yk-dim); font-weight: 700; }
+.yk-chip.yk-coins { color: #ffd866; }
+.yk-coin { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3b0 0%, #f7c531 45%, #b97a10 100%); box-shadow: inset 0 0 0 2.5px rgba(120, 70, 0, .55), 0 0 0 1.5px #2a1c00; flex: none; }
+.yk-killmark { display: inline-block; width: 22px; height: 22px; flex: none; position: relative; }
+.yk-killmark::before, .yk-killmark::after { content: ""; position: absolute; left: 9px; top: -1px; width: 4px; height: 24px; border-radius: 2px; background: #ff6a5a; box-shadow: 0 0 0 1px #2a0006; }
+.yk-killmark::before { transform: rotate(45deg); }
+.yk-killmark::after { transform: rotate(-45deg); }
+
+.yk-clock { position: absolute; left: 394px; width: 226px; top: 22px; text-align: center; }
+.yk-time { font-size: 46px; font-weight: 900; line-height: 1; color: #fff; letter-spacing: 1px; text-shadow: 0 3px 0 #000, 0 0 10px rgba(0, 0, 0, .9); font-variant-numeric: tabular-nums; }
+.yk-time.yk-boss { color: #ff6a5a; font-size: 38px; letter-spacing: 3px; font-style: italic; }
+.yk-stage { margin-top: 5px; font-size: 18px; font-weight: 700; color: #d6cfbd; text-shadow: 0 1px 0 #000, 0 0 4px #000; white-space: nowrap; }
+.yk-prog { position: relative; margin: 6px auto 0; width: 214px; height: 10px; border-radius: 5px; background: rgba(6, 8, 11, .85); box-shadow: 0 0 0 1.5px #000; }
+.yk-prog-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 5px; background: linear-gradient(90deg, #f2c230, #e0612a); }
+.yk-prog-mark { position: absolute; top: -5px; width: 12px; height: 20px; margin-left: -6px; clip-path: polygon(50% 100%, 0 0, 100% 0); background: #ff5a4a; }
+.yk-prog-mark.yk-final { width: 16px; margin-left: -8px; top: -7px; height: 24px; background: #ff2a2a; }
+.yk-prog-mark.yk-done { background: #6a727d; }
+
+.yk-pause-btn { position: absolute; right: 14px; top: 28px; width: 62px; height: 62px; border-radius: 12px; background: rgba(6, 8, 11, .72) !important; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .22); }
+.yk-pause-btn::before, .yk-pause-btn::after { content: ""; position: absolute; top: 17px; width: 9px; height: 28px; border-radius: 2px; background: #ece5d3; }
+.yk-pause-btn::before { left: 19px; }
+.yk-pause-btn::after { right: 19px; }
+.yk-pause-btn:active { transform: scale(.94); }
+
+.yk-boss { position: absolute; left: 60px; right: 60px; top: 148px; }
+.yk-boss[hidden] { display: none; }
+.yk-boss-name { text-align: center; font-size: 24px; font-weight: 900; font-style: italic; letter-spacing: 4px; color: #ffd9c9; text-shadow: 0 2px 0 #000, 0 0 10px #c5221c; }
+.yk-boss-bar { position: relative; margin-top: 5px; height: 24px; border-radius: 5px; background: #190708; box-shadow: 0 0 0 2.5px #000, 0 0 0 4px rgba(255, 90, 74, .55); overflow: hidden; }
+.yk-boss-lag { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: #fff; transition: width .6s ease-out .2s; }
+.yk-boss-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: linear-gradient(180deg, #ff6a4a, #b3121c); }
+.yk-boss-hp { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 900; color: #fff; text-shadow: 0 1px 0 #000, 0 0 4px #000; font-variant-numeric: tabular-nums; }
+
+.yk-warn { position: absolute; left: 0; right: 0; top: 300px; padding: 16px 0 18px; text-align: center; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(120, 0, 0, 0), rgba(120, 0, 0, .78) 22%, rgba(120, 0, 0, .78) 78%, rgba(120, 0, 0, 0));
+  border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+  border-image: repeating-linear-gradient(-45deg, #f2c230 0 16px, #17181a 16px 32px) 5; }
+.yk-warn.yk-go { animation: yk-warn 3s linear forwards; }
+@keyframes yk-warn { 0% { opacity: 0; transform: scaleY(.2); } 6% { opacity: 1; transform: scaleY(1); } 18% { opacity: .55; } 30% { opacity: 1; } 42% { opacity: .55; } 54% { opacity: 1; } 66% { opacity: .55; } 78% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; } }
+.yk-warn-k { font-size: 26px; font-weight: 900; letter-spacing: 16px; color: #f2c230; text-shadow: 0 2px 0 #000; padding-left: 16px; }
+.yk-warn-n { font-size: 60px; font-weight: 900; font-style: italic; letter-spacing: 6px; color: #fff; line-height: 1.15; text-shadow: 0 4px 0 #000, 0 0 22px #ff2a2a; }
+
+.yk-toast { position: absolute; left: 0; right: 0; top: 248px; text-align: center; font-size: 30px; font-weight: 900; font-style: italic; letter-spacing: 3px; color: #fff; text-shadow: 0 3px 0 #000, 0 0 16px var(--c, #4ff0d0); opacity: 0; pointer-events: none; }
+.yk-toast.yk-go { animation: yk-toast 1.5s ease-out forwards; }
+@keyframes yk-toast { 0% { opacity: 0; transform: translateY(26px) scale(.8); } 14% { opacity: 1; transform: translateY(0) scale(1.08); } 22% { transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-22px); } }
+
+.yk-skills { position: absolute; left: 14px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
+.yk-skillrow { display: flex; gap: 8px; min-height: 0; }
+.yk-icon { position: relative; flex: none; width: 60px; height: 60px; border-radius: 12px; background: var(--c, #888); display: flex; align-items: center; justify-content: center;
+  font-size: 34px; font-weight: 900; line-height: 1; color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, .65), 0 0 6px rgba(0, 0, 0, .5);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .38), inset 0 -16px 18px rgba(0, 0, 0, .34), 0 0 0 2.5px #0a0b0e; }
+.yk-icon.yk-dark-glyph { color: #1a1408; text-shadow: 0 1px 0 rgba(255, 255, 255, .5); }
+.yk-icon.yk-s { width: 44px; height: 44px; border-radius: 22px; font-size: 24px; }
+.yk-icon.yk-fusion { box-shadow: inset 0 0 0 3px #fff3b0, inset 0 -16px 18px rgba(0, 0, 0, .3), 0 0 0 2.5px #0a0b0e, 0 0 14px 2px var(--c); }
+.yk-icon .yk-lv { position: absolute; right: -6px; bottom: -6px; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 13px; background: #0a0b0e; color: #ffe36a; font-size: 18px; font-weight: 900; line-height: 26px; text-align: center; text-shadow: none; box-shadow: 0 0 0 1.5px #ffe36a; font-style: normal; }
+.yk-icon.yk-s .yk-lv { min-width: 22px; height: 22px; line-height: 22px; font-size: 15px; border-radius: 11px; right: -7px; bottom: -5px; }
+.yk-icon .yk-lv.yk-max { background: #ffe36a; color: #1c1203; }
+.yk-icon.yk-new { animation: yk-pop .5s ease-out; }
+.yk-icon.yk-empty { background: rgba(6, 8, 11, .5); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .14); }
+
+.yk-hurt { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(255, 0, 0, 0) 52%, rgba(255, 20, 10, .62) 100%); }
+.yk-hurt.yk-lowhp { animation: yk-lowhp 1s ease-in-out infinite; }
+@keyframes yk-lowhp { 0%, 100% { opacity: .25; } 50% { opacity: .7; } }
+
+.yk-auto { position: absolute; right: 14px; top: 100px; padding: 3px 12px; border-radius: 6px; font-size: 17px; font-weight: 800; letter-spacing: 2px; color: #17130a; background: var(--yk-haz); box-shadow: 0 2px 0 #7a5d0c; }
+.yk-auto[hidden] { display: none; }
+.yk-debug { position: absolute; right: 10px; bottom: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(0, 0, 0, .7); color: #9cf; font: 16px/1.3 ui-monospace, monospace; white-space: pre; text-align: right; }
+.yk-debug[hidden] { display: none; }
+
+/* ------------------------------------------------------------ 虚拟摇杆 */
+.yk-stick { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .12s; pointer-events: none; }
+.yk-stick.yk-on { opacity: 1; }
+.yk-stick-base { position: absolute; left: -100px; top: -100px; width: 200px; height: 200px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .05) 40%, rgba(255, 255, 255, .16) 100%); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .34); }
+.yk-stick-knob { position: absolute; left: -44px; top: -44px; width: 88px; height: 88px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, rgba(255, 255, 255, .85), rgba(210, 220, 235, .5)); box-shadow: 0 0 0 3px rgba(10, 12, 16, .45), 0 6px 16px rgba(0, 0, 0, .4); }
+
+/* ------------------------------------------------------------ 弹出层: 三选一 / 暂停 / 结算 */
+.yk-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: auto; background: rgba(4, 6, 9, .74); }
+.yk-overlay[hidden] { display: none; }
+.yk-overlay.yk-in { animation: yk-fade .18s ease-out; }
+@keyframes yk-fade { 0% { opacity: 0; } 100% { opacity: 1; } }
+
+.yk-lu-rays { position: absolute; left: 50%; top: 150px; width: 900px; height: 900px; margin-left: -450px; margin-top: -450px; border-radius: 50%; opacity: .32; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 227, 106, .0) 0deg 10deg, rgba(255, 227, 106, .5) 10deg 20deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 66%); mask-image: radial-gradient(circle, #000 0%, transparent 66%);
+  animation: yk-spin 30s linear infinite; }
+@keyframes yk-spin { to { transform: rotate(360deg); } }
+.yk-lu-head { position: relative; text-align: center; margin-bottom: 26px; }
+.yk-lu-title { font-size: 72px; font-weight: 900; font-style: italic; letter-spacing: 10px; line-height: 1.1; padding-left: 10px;
+  background: linear-gradient(180deg, #fff6c2 0%, #ffd23a 50%, #e0612a 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: #ffd23a;
+  filter: drop-shadow(0 4px 0 #000) drop-shadow(0 0 18px rgba(255, 190, 60, .55)); }
+.yk-lu-sub { margin-top: 6px; font-size: 26px; font-weight: 700; color: #e8e1cf; letter-spacing: 3px; text-shadow: 0 2px 0 #000; }
+.yk-lu-sub b { color: #ffe36a; font-size: 30px; }
+
+.yk-cards { position: relative; display: flex; flex-direction: column; gap: 20px; width: 640px; }
+.yk-card { position: relative; display: flex !important; align-items: center; gap: 22px; width: 100%; min-height: 188px; padding: 20px 24px 20px 22px !important; text-align: left; border-radius: 18px;
+  background: linear-gradient(180deg, #2a303a, #171a20) !important; box-shadow: inset 0 0 0 3px #454e5b, inset 0 3px 0 3px rgba(255, 255, 255, .06), 0 8px 0 #07080a, 0 10px 26px rgba(0, 0, 0, .6);
+  animation: yk-card .34s cubic-bezier(.2, 1.3, .4, 1) backwards; }
+.yk-card:nth-child(2) { animation-delay: .06s; }
+.yk-card:nth-child(3) { animation-delay: .12s; }
+@keyframes yk-card { 0% { opacity: 0; transform: translateY(46px) scale(.92); } 100% { opacity: 1; transform: none; } }
+.yk-card::before { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 8px; border-radius: 0 6px 6px 0; background: var(--c, #888); box-shadow: 0 0 16px var(--c, #888); }
+.yk-card:hover, .yk-card.yk-focus { box-shadow: inset 0 0 0 3px var(--c, #ffe36a), inset 0 3px 0 3px rgba(255, 255, 255, .06), 0 8px 0 #07080a, 0 10px 26px rgba(0, 0, 0, .6), 0 0 26px -4px var(--c, #ffe36a); }
+.yk-card:active, .yk-card.yk-picked { transform: translateY(5px) scale(.985); filter: brightness(1.35); }
+.yk-card.yk-k-fusion { background: linear-gradient(180deg, #4a3413, #20170c) !important; box-shadow: inset 0 0 0 3px #f2c230, 0 8px 0 #07080a, 0 0 34px -2px rgba(242, 194, 48, .7); }
+.yk-card .yk-icon { width: 116px; height: 116px; border-radius: 24px; font-size: 66px; }
+.yk-card .yk-icon.yk-round { border-radius: 58px; }
+.yk-card-body { flex: 1 1 auto; min-width: 0; }
+.yk-card-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.yk-card-name { font-size: 38px; font-weight: 900; color: #fff; letter-spacing: 1px; line-height: 1.15; text-shadow: 0 2px 0 #000; }
+.yk-tag { flex: none; padding: 2px 12px 3px; border-radius: 8px; font-size: 21px; font-weight: 900; letter-spacing: 3px; padding-left: 15px; line-height: 1.3; }
+.yk-tag-new { background: #4ff0d0; color: #04302a; box-shadow: 0 2px 0 #0f7a68; }
+.yk-tag-up { background: #6fb6ff; color: #06223f; box-shadow: 0 2px 0 #1d5ea0; }
+.yk-tag-fusion { background: linear-gradient(180deg, #ffe98a, #f2a31c); color: #3a1c00; box-shadow: 0 2px 0 #8a4a06; }
+.yk-card-meta { margin-top: 7px; display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 800; color: var(--yk-dim); }
+.yk-card-meta .yk-lvtxt { color: #ffe36a; font-size: 24px; }
+.yk-pips { display: flex; gap: 5px; }
+.yk-pip { width: 20px; height: 9px; border-radius: 3px; background: #0b0d11; box-shadow: inset 0 0 0 1.5px #4a525e; }
+.yk-pip.yk-on { background: #ffe36a; box-shadow: none; }
+.yk-pip.yk-now { background: #fff; box-shadow: 0 0 9px 2px #ffe36a; }
+.yk-card-desc { margin-top: 9px; font-size: 24px; line-height: 1.34; color: #d9d3c3; }
+.yk-key { position: absolute; right: 14px; top: 12px; width: 36px; height: 36px; border-radius: 8px; font-size: 22px; font-weight: 900; line-height: 34px; text-align: center; color: #c9d1dc; background: #0b0d11; box-shadow: inset 0 0 0 2px #4a525e, 0 3px 0 #000; }
+.yk-lu-tip { position: relative; margin-top: 22px; font-size: 20px; color: var(--yk-dim); letter-spacing: 2px; }
+
+.yk-panel { position: relative; width: 600px; padding: 34px 34px 30px; border-radius: 22px; text-align: center; background: linear-gradient(180deg, #252a33, #14171c); box-shadow: inset 0 0 0 3px #454e5b, 0 10px 0 #07080a, 0 14px 50px rgba(0, 0, 0, .7); }
+.yk-panel::before { content: ""; position: absolute; left: 3px; right: 3px; top: 3px; height: 12px; border-radius: 18px 18px 0 0; background: repeating-linear-gradient(-45deg, var(--yk-haz) 0 16px, #17181a 16px 32px); }
+.yk-panel-title { margin-top: 10px; font-size: 62px; font-weight: 900; font-style: italic; letter-spacing: 12px; padding-left: 12px; line-height: 1.15; color: #fff; text-shadow: 0 4px 0 #000; }
+.yk-panel-sub { margin-top: 4px; font-size: 24px; color: var(--yk-dim); letter-spacing: 2px; }
+.yk-btn { display: block !important; width: 100%; margin-top: 18px !important; height: 86px; border-radius: 16px; font-size: 36px !important; font-weight: 900 !important; letter-spacing: 8px; padding-left: 8px !important; color: #1c1203 !important;
+  background: linear-gradient(180deg, #ffe36a, #f0a01c) !important; box-shadow: inset 0 3px 0 rgba(255, 255, 255, .5), 0 7px 0 #8a4a06, 0 10px 20px rgba(0, 0, 0, .5); }
+.yk-btn:active { transform: translateY(5px); box-shadow: inset 0 3px 0 rgba(255, 255, 255, .5), 0 2px 0 #8a4a06; }
+.yk-btn.yk-ghost { height: 72px; font-size: 28px !important; color: #e8e1cf !important; background: #2b313b !important; box-shadow: inset 0 0 0 2.5px #56606e, 0 6px 0 #07080a; }
+.yk-btn.yk-ghost:active { box-shadow: inset 0 0 0 2.5px #56606e, 0 1px 0 #07080a; }
+
+.yk-result.yk-won .yk-panel-title { background: linear-gradient(180deg, #fff6c2 0%, #ffd23a 50%, #e0612a 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; text-shadow: none; filter: drop-shadow(0 4px 0 #000) drop-shadow(0 0 20px rgba(255, 190, 60, .6)); }
+.yk-result.yk-lost .yk-panel-title { color: #ff6a5a; text-shadow: 0 4px 0 #000, 0 0 22px rgba(255, 40, 30, .5); }
+.yk-result.yk-lost .yk-panel::before { background: repeating-linear-gradient(-45deg, #c5221c 0 16px, #17181a 16px 32px); }
+.yk-stats { margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.yk-stat { padding: 12px 8px 14px; border-radius: 12px; background: #0e1014; box-shadow: inset 0 0 0 2px #2c333d; }
+.yk-stat-k { font-size: 21px; color: var(--yk-dim); letter-spacing: 3px; }
+.yk-stat-v { margin-top: 2px; font-size: 42px; font-weight: 900; line-height: 1.1; color: #fff; font-variant-numeric: tabular-nums; }
+.yk-gain { margin-top: 12px; padding: 14px 12px 16px; border-radius: 12px; background: linear-gradient(180deg, #3a2a10, #1c160c); box-shadow: inset 0 0 0 2.5px #8a5a22; }
+.yk-gain-k { font-size: 22px; color: #e6c98a; letter-spacing: 4px; }
+.yk-gain-v { margin-top: 2px; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 60px; font-weight: 900; line-height: 1.1; color: #ffd866; text-shadow: 0 3px 0 #000; font-variant-numeric: tabular-nums; }
+.yk-gain-v .yk-coin { width: 44px; height: 44px; }
+.yk-gain-d { margin-top: 4px; font-size: 21px; color: #c9b891; }
+.yk-unlock { margin-top: 12px; padding: 9px 10px; border-radius: 10px; font-size: 25px; font-weight: 900; letter-spacing: 3px; color: #04302a; background: #4ff0d0; box-shadow: 0 3px 0 #0f7a68; }
+.yk-unlock[hidden] { display: none; }
+.yk-build { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 9px; justify-content: center; }
+.yk-build .yk-icon { width: 50px; height: 50px; font-size: 28px; border-radius: 10px; }
+.yk-build .yk-icon.yk-s { width: 40px; height: 40px; font-size: 22px; border-radius: 20px; margin-top: 5px; }
+.yk-build .yk-icon .yk-lv { min-width: 22px; height: 22px; line-height: 22px; font-size: 15px; }
