@@ -1294,13 +1294,26 @@ function drawMount(ctx, shape, color, x, y, u, time, idx) {
 
 // ---------------------------------------------------------------- 入口
 
+/** 地面阴影的参数: 在世界坐标里朝右下偏移 (dx, dy), 不透明度 alpha */
+export const CAR_SHADOW = Object.freeze({ dx: 3, dy: 4.5, alpha: 0.3 });
+
+/**
+ * 车的阴影轮廓 (车头朝 +x, 原点在车的中心)。只建路径, 不填充。
+ * @param {CanvasRenderingContext2D} ctx @param {any} tier
+ */
+export function carShadowPath(ctx, tier) {
+  const t = clampTier(tier);
+  hullPath(ctx, t, LAYOUTS[t - 1], 2.5);
+}
+
 /**
  * 以 (x,y) 为中心画车, 车头朝 angle 方向。scale=1 时车身长度 70 (T1) ~ 112 (T5) 世界单位。
  * 函数内自己 save/restore, 不会改动调用者的 ctx 状态。
  *
  * @param {CanvasRenderingContext2D} ctx
  * @param {{tier?: number, parts?: Partial<Record<string, number>>}} appearance  CarAppearance
- * @param {{x?: number, y?: number, angle?: number, scale?: number, time?: number, mounts?: string[]}} [opts]
+ * @param {{x?: number, y?: number, angle?: number, scale?: number, time?: number, mounts?: string[], shadow?: boolean}} [opts]
+ *   shadow: false = 不画地面阴影 (战斗画面把车缓存成一张贴图再旋转, 阴影由它另外画, 见 carShadowPath)
  */
 export function drawCar(ctx, appearance, opts = {}) {
   const x = opts.x || 0, y = opts.y || 0, angle = opts.angle || 0;
@@ -1329,13 +1342,15 @@ export function drawCar(ctx, appearance, opts = {}) {
   // 1. 地面阴影 (在世界坐标里固定朝右下偏移)
   const ca = Math.cos(angle), sa = Math.sin(angle);
   const ox = 3 * ca + 4.5 * sa, oy = -3 * sa + 4.5 * ca;
-  ctx.save();
-  ctx.translate(ox, oy);
-  ctx.globalAlpha = 0.3;
-  ctx.fillStyle = '#000000';
-  hullPath(ctx, tier, L, 2.5);
-  ctx.fill();
-  ctx.restore();
+  if (opts.shadow !== false) {
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = '#000000';
+    hullPath(ctx, tier, L, 2.5);
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.globalAlpha = 1;
 
   // 2. 车体下面的东西: 光柱、尾焰、车轮、撞角

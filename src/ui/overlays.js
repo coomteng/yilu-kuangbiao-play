@@ -104,6 +104,7 @@ export function createResult(ui, { SKILLS, onBack, onRetry }) {
      * @param {object} r
      * @param {boolean} r.won   @param {boolean} [r.quit] 主动撤退
      * @param {{id: number, name: string}} r.stage
+     * @param {string} [r.difficultyName] 难度名 (普通档不传)
      * @param {number} r.kills  @param {number} r.time  @param {number} r.level  @param {number} r.bosses
      * @param {number} r.coinsGained 实际入账   @param {number} r.runCoins 战斗中捡到的   @param {number} r.bonus 通关奖励
      * @param {number} r.totalCoins 入账后的存款   @param {number|null} r.unlockedStage
@@ -113,7 +114,8 @@ export function createResult(ui, { SKILLS, onBack, onRetry }) {
       root.classList.toggle('yk-won', !!r.won);
       root.classList.toggle('yk-lost', !r.won);
       title.textContent = r.won ? '胜利' : r.quit ? '撤退' : '失败';
-      sub.textContent = r.won ? `第 ${r.stage.id} 关 · ${r.stage.name} · 通关` : r.quit ? `第 ${r.stage.id} 关 · ${r.stage.name} · 中途撤离` : `第 ${r.stage.id} 关 · ${r.stage.name} · 战车被毁`;
+      const where = `第 ${r.stage.id} 关 · ${r.stage.name}${r.difficultyName ? ' · ' + r.difficultyName : ''}`;
+      sub.textContent = r.won ? `${where} · 通关` : r.quit ? `${where} · 中途撤离` : `${where} · 战车被毁`;
       kills.textContent = String(r.kills);
       time.textContent = fmtTime(r.time);
       level.textContent = String(r.level);

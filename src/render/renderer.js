@@ -6,7 +6,8 @@
 //   r.begin({ ground, appearance })           新的一局
 //   r.handleEvents(events, state)             每帧: game.drainEvents() 的结果
 //   r.render(state, fxDt)                     每帧: fxDt = 表现用的时间步 (暂停时传 0)
-import { drawCar } from '../meta/carArt.js';
+import { drawCar, carShadowPath, CAR_SHADOW } from '../meta/carArt.js';
+import { createGL2D } from './gl2d.js';
 import { TAU, setSpriteScale, mulberry32, GLOW_DIV, fin, pos } from './util.js';
 import { createGround } from './ground.js';
 import { createEnemyLayer } from './enemies.js';
@@ -19,8 +20,36 @@ import { createNumbers } from './numbers.js';
 /** 每帧最多给多少次击杀做碎屑 (一齐射能杀上百只) */
 const KILL_BURSTS_PER_FRAME = 26;
 
-export function createRenderer({ canvas, ENEMY_TYPES }) {
-  const ctx = canvas.getContext('2d', { alpha: false });
+/** 车的缓存贴图: 每秒重画多少次 (车上的动画: 尾焰、雷达、扫描), 以及取多大的范围 (光柱和激光伸到车外) */
+const CAR_FPS = 30;
+const CAR_FPS_LOW = 15;
+const CAR_HALF = 152;
+
+/**
+ * @param {object} o
+ * @param {HTMLCanvasElement} o.canvas
+ * @param {any} o.ENEMY_TYPES
+ * @param {'auto'|'webgl'|'2d'} [o.backend] 'auto' (默认): 能用 WebGL 就用, 不能就用 Canvas 2D
+ */
+export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBackend = 'auto' }) {
+  let canvas = canvas0;
+  /** @type {any} */
+  let ctx = null;
+  let backend = '2d';
+  if (wantBackend !== '2d') {
+    const g = createGL2D(canvas);
+    if (g && !g.broken) {
+      ctx = g;
+      backend = 'webgl';
+    } else if (g && g.broken) {
+      // 这张画布已经被 WebGL 占用了, 不能再拿 2D: 换一张一模一样的
+      const fresh = /** @type {HTMLCanvasElement} */ (canvas.cloneNode(false));
+      canvas.replaceWith(fresh);
+      canvas = fresh;
+    }
+  }
+  if (!ctx) ctx = canvas.getContext('2d', { alpha: false });
+  const isGL = backend === 'webgl';
   const ground = createGround();
   const particles = createParticles();
   const enemies = createEnemyLayer(ENEMY_TYPES);
@@ -41,31 +70,94 @@ export function createRenderer({ canvas, ENEMY_TYPES }) {
   /** @type {string[]} */
   let mounts = [];
   let mountsKey = '';
-  const stats = { ms: 0, avgMs: 0, maxMs: 0, frames: 0, enemies: 0, projectiles: 0, numbers: 0, particles: 0, fx: 0 };
+  // 车的缓存贴图。WebGL 必须用 (车是用 2D 接口画的)。Canvas 2D 上默认不用: 量过, 没有更快
+  // (重场景 26 对 27.6 帧), 而且缓存的车每秒只更新 30 次、转动时略糊。
+  let useCarCache = isGL;
+  /** @type {HTMLCanvasElement|null} */ let carCanvas = null;
+  /** @type {CanvasRenderingContext2D|null} */ let carG = null;
+  let carKey = '';
+  // carShadowPath 用到的画笔: 把圆角矩形 / 多边形的路径转给当前的后端 (WebGL 后端没有 arcTo, 圆角用折线近似)
+  const shadowPen = {
+    beginPath() {},
+    moveTo(x, y) { ctx.moveTo(x, y); this.lx = x; this.ly = y; },
+    lineTo(x, y) { ctx.lineTo(x, y); this.lx = x; this.ly = y; },
+    closePath() { ctx.closePath(); },
+    rect(x, y, w, h) { ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath(); },
+    /** 圆角: 从当前点经拐角 (x1, y1) 朝 (x2, y2), 半径 r */
+    arcTo(x1, y1, x2, y2, r) {
+      const ax = this.lx - x1, ay = this.ly - y1, bx = x2 - x1, by = y2 - y1;
+      const la = Math.hypot(ax, ay) || 1, lb = Math.hypot(bx, by) || 1;
+      const sx = x1 + (ax / la) * r, sy = y1 + (ay / la) * r, ex = x1 + (bx / lb) * r, ey = y1 + (by / lb) * r;
+      for (let i = 0; i <= 4; i++) {
+        const u = i / 4, w = 1 - u;
+        ctx.lineTo(w * w * sx + 2 * w * u * x1 + u * u * ex, w * w * sy + 2 * w * u * y1 + u * u * ey);
+      }
+      this.lx = ex;
+      this.ly = ey;
+    },
+    quadraticCurveTo(cx, cy, x, y) {
+      const x0 = this.lx, y0 = this.ly;
+      for (let i = 1; i <= 6; i++) {
+        const u = i / 6, w = 1 - u;
+        ctx.lineTo(w * w * x0 + 2 * w * u * cx + u * u * x, w * w * y0 + 2 * w * u * cy + u * u * y);
+      }
+      this.lx = x;
+      this.ly = y;
+    },
+    lx: 0, ly: 0,
+  };
+  const stats = { ms: 0, avgMs: 0, maxMs: 0, frames: 0, enemies: 0, projectiles: 0, numbers: 0, numbersDrawn: 0, particles: 0, fx: 0, quads: 0, drawCalls: 0 };
   /** 自查用: 把某一层关掉来量它的耗时, 例如 renderer.skip.enemies = true */
   const skip = { ground: false, zones: false, pickups: false, particles: false, enemies: false, player: false, projectiles: false, fx: false, numbers: false };
   // 发光层: 半分辨率的离屏画布, 柔光都画在这里, 每帧一次性 'lighter' 合成 (见 util.js 的 GLOW_DIV)。
   // 层内部用普通混合 (预乘 alpha 下淡的光叠起来近似相加, 叠多了收敛到光的本色而不是一片死白), 也比层内 'lighter' 快。
-  const glowCanvas = document.createElement('canvas');
-  const gctx = glowCanvas.getContext('2d');
+  // WebGL: 发光层是显卡上的帧缓冲 (ctx.glow), 不需要这张离屏画布。
+  const glowCanvas = isGL ? null : document.createElement('canvas');
+  const gctx = isGL ? ctx.glow : glowCanvas.getContext('2d');
+  let glowW = 1, glowH = 1;
   const gv = { ctx: gctx, S: 1, offX: 0, offY: 0, pw: 0, ph: 0, x0: 0, y0: 0, x1: 0, y1: 0 };
   let glowDirty = null; // 上一帧画过的矩形 [x, y, w, h], 下一帧开头清掉
-  const v = { ctx, S: 1, offX: 0, offY: 0, pw: 0, ph: 0, t: 0, frame: 0, g: gv };
+  // Canvas 2D 上伤害数字默认用文字接口画: 量过, 位图数字在 2D 上没有更快 (重场景 26 对 26.9 帧, 压力场景 14 对 15.4 帧)。
+  const v = { ctx, S: 1, offX: 0, offY: 0, pw: 0, ph: 0, t: 0, frame: 0, g: gv, numberMode: isGL ? 'atlas' : 'text' };
+  let quality = 1;
+  let carFps = CAR_FPS;
+  let carFpsFixed = false; // 用 setCarFps 固定过: 不再跟着画质变
 
-  function resize(pixelW, pixelH, vw = 720, vh = 1280) {
+  /**
+   * @param {number} pixelW 满画质时画布的像素宽 @param {number} pixelH
+   * @param {number} [vw] 逻辑视野 (世界单位) @param {number} [vh]
+   * @param {number} [q] 画质 (0..1], 只对 WebGL 有意义: 各图层仍按满画质的像素出坐标, 画布和帧缓冲按 q 缩小、由显卡缩放,
+   *   所以降画质不用重建任何贴图。Canvas 2D 没有这条路: 调用者直接把 pixelW / pixelH 传小 (贴图会按新尺寸重建)。
+   */
+  function resize(pixelW, pixelH, vw = 720, vh = 1280, q = 1) {
     pw = Math.max(1, Math.round(pixelW));
     ph = Math.max(1, Math.round(pixelH));
     viewW = vw;
     viewH = vh;
-    if (canvas.width !== pw) canvas.width = pw;
-    if (canvas.height !== ph) canvas.height = ph;
+    quality = isGL ? Math.max(0.25, Math.min(1, q)) : 1;
+    const rw = Math.max(1, Math.round(pw * quality)), rh = Math.max(1, Math.round(ph * quality));
+    if (canvas.width !== rw) canvas.width = rw;
+    if (canvas.height !== rh) canvas.height = rh;
+    const oldS = S;
     S = pw / viewW;
     setSpriteScale(S);
-    ctx.imageSmoothingEnabled = false;
-    glowCanvas.width = Math.ceil(pw / GLOW_DIV) + 2;
-    glowCanvas.height = Math.ceil(ph / GLOW_DIV) + 2;
-    gctx.imageSmoothingEnabled = true;
+    glowW = Math.ceil(pw / GLOW_DIV) + 2;
+    glowH = Math.ceil(ph / GLOW_DIV) + 2;
+    if (isGL) {
+      ctx.resize(pw, ph, glowW, glowH, rw, rh);
+      if (S !== oldS) ctx.resetAtlas(); // 贴图是按缩放生成的: 缩放变了, 旧的都没用了
+    } else {
+      ctx.imageSmoothingEnabled = false;
+      glowCanvas.width = glowW;
+      glowCanvas.height = glowH;
+      gctx.imageSmoothingEnabled = true;
+    }
     glowDirty = null;
+    carKey = '';
+    // 画质降了说明设备吃力: 车的缓存贴图改成每秒更新 15 次。满级车画一次要上百条路径, 是 CPU 上很贵的一项
+    // (量过: 没有 GPU、降速 6 倍, 简单难度 34 → 38.5 帧, 压力场景 26.9 → 29.7 帧)。
+    // 车上动得快的只有尾焰的闪烁, 雷达和扫描都是慢动作。
+    if (!carFpsFixed) carFps = quality < 0.999 ? CAR_FPS_LOW : CAR_FPS;
   }
 
   function begin(opts = {}) {
@@ -78,6 +170,7 @@ export function createRenderer({ canvas, ENEMY_TYPES }) {
     playerGone = false;
     hurtFlash = 0;
     mountsKey = '';
+    carKey = '';
   }
 
   function addShake(a) {
@@ -221,10 +314,49 @@ export function createRenderer({ canvas, ENEMY_TYPES }) {
       mounts = sk.map((s) => s.id);
     }
     const blink = state.phase === 'playing' && p.invulnUntil > state.time && ((t * 22) | 0) & 1;
-    ctx.setTransform(S, 0, 0, S, v.offX, v.offY);
-    if (blink) ctx.globalAlpha = 0.45;
-    drawCar(ctx, appearance, { x: p.x, y: p.y, angle: p.angle, scale: 1, time: t, mounts });
-    ctx.globalAlpha = 1;
+    if (useCarCache) {
+      // 车先画进一张离屏贴图 (车头朝右, 不带阴影), 每秒只重画 CAR_FPS 次; 每帧把这张贴图转到当前朝向贴上去。
+      // 阴影固定朝右下, 不能跟着贴图转, 所以单独画。
+      const tick = (t * carFps) | 0;
+      const key = mountsKey + '|' + tick;
+      if (key !== carKey) {
+        carKey = key;
+        if (!carCanvas) {
+          carCanvas = document.createElement('canvas');
+          carG = carCanvas.getContext('2d');
+        }
+        const side = Math.ceil(CAR_HALF * 2 * S);
+        if (carCanvas.width !== side) {
+          carCanvas.width = side;
+          carCanvas.height = side;
+        } else carG.clearRect(0, 0, side, side);
+        carG.setTransform(S, 0, 0, S, side / 2, side / 2);
+        drawCar(carG, appearance, { x: 0, y: 0, angle: 0, scale: 1, time: tick / carFps, mounts, shadow: false });
+        carG.setTransform(1, 0, 0, 1, 0, 0);
+        if (isGL) ctx.refreshImage(carCanvas);
+      }
+      if (isGL) ctx.group = 'car';
+      ctx.setTransform(S, 0, 0, S, v.offX + (p.x + CAR_SHADOW.dx) * S, v.offY + (p.y + CAR_SHADOW.dy) * S);
+      ctx.rotate(p.angle);
+      ctx.globalAlpha = CAR_SHADOW.alpha * (blink ? 0.45 : 1);
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      carShadowPath(shadowPen, appearance.tier);
+      ctx.fill();
+      ctx.setTransform(1, 0, 0, 1, v.offX + p.x * S, v.offY + p.y * S);
+      ctx.rotate(p.angle);
+      ctx.globalAlpha = blink ? 0.45 : 1;
+      if (!isGL) ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(carCanvas, -carCanvas.width / 2, -carCanvas.height / 2);
+      if (!isGL) ctx.imageSmoothingEnabled = false;
+      ctx.globalAlpha = 1;
+      ctx.setTransform(S, 0, 0, S, v.offX, v.offY);
+    } else {
+      ctx.setTransform(S, 0, 0, S, v.offX, v.offY);
+      if (blink) ctx.globalAlpha = 0.45;
+      drawCar(ctx, appearance, { x: p.x, y: p.y, angle: p.angle, scale: 1, time: t, mounts });
+      ctx.globalAlpha = 1;
+    }
     // 受伤后车下面的小血条
     if (p.hp < p.maxHp && p.hp > 0) {
       const w = 64, h = 7, x = p.x - w / 2, y = p.y + 54;
@@ -268,31 +400,37 @@ export function createRenderer({ canvas, ENEMY_TYPES }) {
     v.offX = Math.round(pw / 2 - (p.x + shx) * S);
     v.offY = Math.round(ph / 2 - (p.y + shy) * S);
 
+    if (isGL) ctx.beginFrame();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
 
+    // (WebGL: 每一层开始前说明它的贴图放进哪一组贴图页, 同一层的贴图在同一页, 一帧里换页的次数就少)
+    if (isGL) ctx.group = 'ground';
     if (!skip.ground) ground.draw(ctx, S, v.offX, v.offY, pw, ph);
     else {
       ctx.fillStyle = ground.base;
       ctx.fillRect(0, 0, pw, ph);
     }
+    if (isGL) ctx.group = 'fx';
     if (!skip.zones) fx.drawZones(v, state, dt);
+    if (isGL) ctx.group = 'pickups';
     if (!skip.pickups) pickups.draw(v, state);
+    if (isGL) ctx.group = 'particles';
     if (!skip.particles) particles.drawNormal(v);
+    if (isGL) ctx.group = 'enemies';
     if (!skip.enemies) enemies.draw(v, state);
     if (!skip.player) drawPlayer(state);
+    if (isGL) ctx.group = 'particles';
 
     // 发光的东西: 柔光 → 发光层; 细线 (闪电、光束) → 直接在主画布上 'lighter'
-    if (glowDirty) {
-      gctx.clearRect(glowDirty[0], glowDirty[1], glowDirty[2], glowDirty[3]);
-      glowDirty = null;
-    }
+    if (glowDirty && !isGL) gctx.clearRect(glowDirty[0], glowDirty[1], glowDirty[2], glowDirty[3]);
+    glowDirty = null;
     gv.S = S / GLOW_DIV;
     gv.offX = v.offX / GLOW_DIV;
     gv.offY = v.offY / GLOW_DIV;
-    gv.pw = glowCanvas.width;
-    gv.ph = glowCanvas.height;
+    gv.pw = glowW;
+    gv.ph = glowH;
     gv.x0 = gv.y0 = 1e9;
     gv.x1 = gv.y1 = -1e9;
     projectiles.prepare(v, state);
@@ -304,18 +442,25 @@ export function createRenderer({ canvas, ENEMY_TYPES }) {
       const x0 = Math.max(0, gv.x0 - 1), y0 = Math.max(0, gv.y0 - 1);
       const x1 = Math.min(gv.pw, gv.x1 + 1), y1 = Math.min(gv.ph, gv.y1 + 1);
       if (x1 > x0 && y1 > y0) {
-        // 小画布 (dpr 1) 上用双线性放大, 免得看出 2 像素的方块; 大画布上最近邻放大看不出来, 还快一倍多
-        ctx.imageSmoothingEnabled = pw < 700;
-        ctx.drawImage(glowCanvas, x0, y0, x1 - x0, y1 - y0, x0 * GLOW_DIV, y0 * GLOW_DIV, (x1 - x0) * GLOW_DIV, (y1 - y0) * GLOW_DIV);
-        ctx.imageSmoothingEnabled = false;
+        if (isGL) {
+          // 显卡上放大是线性过滤, 不花额外的时间。这个四边形排在这一帧的发光内容之后; 提交时先画帧缓冲, 再画主画面。
+          ctx.compositeGlow(x0, y0, x1 - x0, y1 - y0, x0 * GLOW_DIV, y0 * GLOW_DIV, (x1 - x0) * GLOW_DIV, (y1 - y0) * GLOW_DIV);
+        } else {
+          // 小画布 (dpr 1) 上用双线性放大, 免得看出 2 像素的方块; 大画布上最近邻放大看不出来, 还快一倍多
+          ctx.imageSmoothingEnabled = pw < 700;
+          ctx.drawImage(glowCanvas, x0, y0, x1 - x0, y1 - y0, x0 * GLOW_DIV, y0 * GLOW_DIV, (x1 - x0) * GLOW_DIV, (y1 - y0) * GLOW_DIV);
+          ctx.imageSmoothingEnabled = false;
+        }
       }
       glowDirty = [Math.max(0, gv.x0 - 2), Math.max(0, gv.y0 - 2), gv.x1 - gv.x0 + 4, gv.y1 - gv.y0 + 4];
     }
     ctx.globalCompositeOperation = 'source-over';
+    if (isGL) ctx.group = 'proj';
     if (!skip.projectiles) projectiles.drawBody(v, state, dt);
 
     if (!skip.numbers) numbers.draw(v);
     bossPointer(state);
+    if (isGL) ctx.endFrame();
 
     const ms = performance.now() - t0;
     stats.ms = ms;
@@ -325,6 +470,11 @@ export function createRenderer({ canvas, ENEMY_TYPES }) {
     stats.enemies = enemies.drawn;
     stats.projectiles = projectiles.drawn;
     stats.numbers = numbers.count;
+    stats.numbersDrawn = skip.numbers ? 0 : numbers.drawn;
+    if (isGL) {
+      stats.quads = ctx.quads;
+      stats.drawCalls = ctx.drawCalls;
+    }
     stats.particles = particles.count;
     stats.fx = fx.count;
   }
@@ -346,5 +496,44 @@ export function createRenderer({ canvas, ENEMY_TYPES }) {
     },
     numbers,
     kinds: { projectile: projectiles.kinds, fx: fx.kinds, zone: fx.zoneKinds },
+    /** 'webgl' 或 '2d' */
+    backend,
+    /** 实际在用的画布 (WebGL 初始化失败时会换一张) */
+    get canvas() {
+      return canvas;
+    },
+    get quality() {
+      return quality;
+    },
+    /** Canvas 2D 上伤害数字的画法: 'atlas' 位图数字 / 'text' 文字接口。WebGL 只有位图数字。 */
+    setNumberMode(m) {
+      v.numberMode = m === 'text' ? 'text' : 'atlas';
+    },
+    /** 固定车的缓存贴图每秒更新多少次 (不固定时: 满画质 30 次, 降了画质 15 次) */
+    setCarFps(n) {
+      carFps = Math.max(5, Math.min(60, Number(n) || CAR_FPS));
+      carFpsFixed = true;
+      carKey = '';
+    },
+    get carFps() {
+      return carFps;
+    },
+    /** 车是否先画进缓存贴图 (WebGL 必须是; Canvas 2D 上可以关掉对比) */
+    setCarCache(on) {
+      useCarCache = isGL || !!on;
+    },
+    /**
+     * 读回刚画完的这一帧 (自查 / 验收用, 很慢)。必须紧跟在 render() 之后、同一个任务里调用。
+     * @returns {{width: number, height: number, data: Uint8ClampedArray}}
+     */
+    readPixels() {
+      if (isGL) return ctx.readPixels();
+      const d = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      return { width: d.width, height: d.height, data: d.data };
+    },
+    /** 显卡名 / 贴图集的占用 (自查用) */
+    glInfo() {
+      return isGL ? { renderer: ctx.info(), atlas: ctx.atlasInfo(), uploads: ctx.uploads, lost: ctx.lost } : null;
+    },
   };
 }

@@ -5,6 +5,8 @@
 //   seed=123        固定随机种子                 autoplay=1   自动玩 (bot 躲怪, 三选一按 SPEC M11 的策略; 页面打开后自动出发)
 //   stage=2         直接进第 2 关                coins=99999  把存档金币设成这个数
 //   timescale=4     加速                         grant=ghostskull:5,thunder:3   开局给技能
+//   difficulty=easy 这次打开用这个难度 (easy / normal / hard), 不改存下来的设置
+//   renderer=2d     强制用 Canvas 2D 画 (默认: 能用 WebGL 就用 WebGL)          quality=0.6  固定画质, 不自动调
 //   stub=1          用 src/render/_stub 的假模拟 (画面自查 / 压力测试)          debug=1  显示帧率和渲染耗时
 import * as realCore from './core/index.js';
 import * as realSkills from './skills/index.js';
@@ -41,6 +43,8 @@ function parseParams() {
   return {
     seed: num('seed'), autoplay: flag('autoplay'), stage: num('stage'), coins: num('coins'),
     timescale: num('timescale'), grant, stub: flag('stub'), debug: flag('debug'), dpr: num('dpr'), q,
+    difficulty: q.get('difficulty') || null,
+    renderer: q.get('renderer') || null, quality: num('quality'), numbers: q.get('numbers') || null, carcache: q.get('carcache'), carfps: num('carfps'),
   };
 }
 
@@ -56,6 +60,9 @@ async function boot() {
     skillsMod = stub.skills;
   }
   const { STAGES, ENEMY_TYPES, createGame } = core;
+  // 难度 (SPEC M14): 假模块没有难度表, 那时只有"普通"
+  const DIFFICULTIES = core.DIFFICULTIES || [{ id: 'normal', name: '普通', desc: '' }];
+  const difficultyDef = (id) => DIFFICULTIES.find((d) => d.id === id) || DIFFICULTIES.find((d) => d.id === 'normal') || DIFFICULTIES[0];
   const DT = core.DT || 1 / 60;
   const VIEW_W = core.VIEW_W || 720;
   const VIEW_H = core.VIEW_H || 1280;
@@ -93,9 +100,17 @@ async function boot() {
   let frameLeft = 0, frameTop = 0;
   let fpsT = 0, fpsN = 0, fps = 0;
   let lastSeed = 0;
-  // 自适应画质: 正常速度下连续 3 秒平均不到 42 帧, 就把画布分辨率降一档 (最低 0.6), 保帧率不保清晰度
+  /** 这一局的难度 @type {{id: string, name: string}} */
+  let difficulty = difficultyDef('normal');
+  const diffSuffix = () => (difficulty && difficulty.id !== 'normal' ? ` · ${difficulty.name}` : '');
+  // 自适应画质: 帧率不够就把画布的像素数降一档, 保帧率不保清晰度。
+  // WebGL: 降档只是改画布和帧缓冲的大小, 贴图不用重建, 所以档位可以细、可以降也可以升。
+  // Canvas 2D: 降档要按新尺寸重建全部贴图 (会卡一下), 所以只降不升, 档位也少。
   let quality = 1;
-  let slowT = 0, slowN = 0;
+  const MIN_QUALITY = 0.45;
+  let qT = 0, qN = 0; // 统计窗口: 经过的时间 (秒) 和帧数
+  let goodWindows = 0; // 连续多少个窗口帧率是满的 (WebGL 用来决定要不要升回去)
+  let qHold = 0; // 刚调过画质: 这段时间 (秒) 里不统计, 等画面稳下来
   let renderErrors = 0;
 
   function clampScale(n) {
@@ -103,7 +118,12 @@ async function boot() {
     return Number.isFinite(n) ? Math.max(0, Math.min(32, n)) : 1;
   }
 
-  const renderer = createRenderer({ canvas, ENEMY_TYPES });
+  const renderer = createRenderer({ canvas, ENEMY_TYPES, backend: params.renderer === '2d' ? '2d' : 'auto' });
+  if (params.numbers) renderer.setNumberMode(params.numbers);
+  if (params.carcache !== null) renderer.setCarCache(params.carcache !== '0');
+  if (params.carfps !== null) renderer.setCarFps(params.carfps);
+  const isGL = renderer.backend === 'webgl';
+  if (params.quality !== null) quality = Math.max(0.3, Math.min(1, params.quality));
   const bot = createAutoPlay();
 
   const hud = createHud(uiEl, { SKILLS, onPause: () => togglePause() });
@@ -133,8 +153,12 @@ async function boot() {
     uiScale = cw / VIEW_W;
     uiEl.style.transform = `scale(${uiScale})`;
     const dpr = params.dpr !== null ? Math.max(0.5, params.dpr) : Math.min(window.devicePixelRatio || 1, 2);
-    const pw = Math.max(64, Math.round(Math.min(MAX_CANVAS_W, cw * dpr) * quality));
-    renderer.resize(pw, Math.round((pw * ch) / cw), VIEW_W, VIEW_H);
+    const full = Math.max(64, Math.round(Math.min(MAX_CANVAS_W, cw * dpr)));
+    if (isGL) renderer.resize(full, Math.round((full * ch) / cw), VIEW_W, VIEW_H, quality);
+    else {
+      const pw = Math.max(64, Math.round(full * quality));
+      renderer.resize(pw, Math.round((pw * ch) / cw), VIEW_W, VIEW_H);
+    }
   }
   window.addEventListener('resize', layout);
   window.addEventListener('orientationchange', layout);
@@ -156,7 +180,7 @@ async function boot() {
     battleEl.hidden = true;
     garageEl.hidden = false;
     if (garage) garage.refresh();
-    else garage = mountGarage(garageEl, meta, { stages: STAGES, onStart: (id) => startStage(id) });
+    else garage = mountGarage(garageEl, meta, { stages: STAGES, difficulties: DIFFICULTIES.length > 1 ? DIFFICULTIES : undefined, onStart: (id) => startStage(id) });
   }
 
   /** 开始一局。@param {number} stageId @returns {boolean} */
@@ -169,7 +193,8 @@ async function boot() {
     const seed = params.seed !== null ? params.seed : (Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0;
     lastSeed = seed;
     const skillSystem = createSkillSystem();
-    const g = createGame({ stageId: st.id, carStats: meta.carStats(), skillSystem, seed });
+    difficulty = difficultyDef(params.difficulty || (typeof meta.difficulty === 'function' ? meta.difficulty() : 'normal'));
+    const g = createGame({ stageId: st.id, carStats: meta.carStats(), skillSystem, seed, difficulty: difficulty.id });
     for (const [id, n] of params.grant) {
       if (!SKILLS[id]) {
         console.warn(`grant: 没有技能 ${id}`);
@@ -214,7 +239,7 @@ async function boot() {
     paused = !!on;
     if (paused) {
       input.reset();
-      pauseMenu.show(`第 ${stage.id} 关 · ${stage.name}`);
+      pauseMenu.show(`第 ${stage.id} 关 · ${stage.name}${diffSuffix()}`);
     } else {
       pauseMenu.hide();
     }
@@ -246,7 +271,7 @@ async function boot() {
     const bonus = won ? stage.clearBonus || 0 : 0;
     const res = meta.applyRunResult({ stageId: stage.id, won, coins: runCoins + bonus, kills: s.run.kills, time: s.time }) || {};
     pendingResult = {
-      won, quit: !!quit, stage, kills: s.run.kills, time: s.time, level: s.player.level, bosses: s.run.bossesKilled || 0,
+      won, quit: !!quit, stage, difficultyName: difficulty && difficulty.id !== 'normal' ? difficulty.name : '', kills: s.run.kills, time: s.time, level: s.player.level, bosses: s.run.bossesKilled || 0,
       coinsGained: res.coinsGained !== undefined ? res.coinsGained : runCoins + bonus, runCoins, bonus,
       totalCoins: meta.save.coins, unlockedStage: res.unlockedStage || null, player: s.player,
     };
@@ -341,21 +366,41 @@ async function boot() {
       if (renderErrors++ < 3) console.error('画面绘制出错:', err);
     }
 
-    // (只统计正常在跑的帧: 单帧超过 80 毫秒算卡顿或切到了后台, 整个窗口作废)
-    if (timeScale <= 1 && !frozen && !ended && real > 0 && real < 0.08 && !document.hidden) {
-      slowT += real;
-      slowN++;
-      if (slowT >= 3) {
-        if (slowN / slowT < 42 && quality > 0.6 && params.dpr === null) {
-          quality = Math.max(0.6, quality * 0.8);
-          layout();
+    // ---- 自适应画质
+    // 以前: 单帧超过 80 毫秒就认为是切到了后台, 整个统计窗口作废。结果在最慢的设备上 (每帧都超过 80 毫秒)
+    // 窗口永远攒不满, 画质一直不降。现在: 只丢掉超过 400 毫秒的那一帧 (真的切走了), 其余的都算。
+    if (params.quality === null && params.dpr === null && timeScale <= 1 && !frozen && !ended && !document.hidden && real > 0) {
+      if (qHold > 0) qHold -= real;
+      else if (real < 0.4) {
+        qT += real;
+        qN++;
+        const win = isGL ? 1 : 2; // 统计窗口 (秒)
+        if (qT >= win) {
+          const f = qN / qT;
+          let next = quality;
+          if (f < 50 && quality > MIN_QUALITY) {
+            // 离 60 帧越远, 降得越多 (帧时间大致和像素数成正比); 一次最多降到原来的 0.6
+            next = Math.max(MIN_QUALITY, quality * Math.max(0.6, Math.min(0.9, Math.sqrt(f / 58))));
+            goodWindows = 0;
+          } else if (isGL && f >= 58 && quality < 1) {
+            // 帧率是满的: 连续 6 个窗口都满, 试着升回一小档 (只有 WebGL 升, 因为不花重建的时间)
+            if (++goodWindows >= 6) {
+              next = Math.min(1, quality * 1.12);
+              goodWindows = 0;
+            }
+          } else goodWindows = 0;
+          if (Math.abs(next - quality) > 0.005) {
+            quality = next;
+            layout();
+            qHold = isGL ? 0.3 : 1; // 等一下再统计 (Canvas 2D 重建贴图那一下很慢, 不能算进去)
+          }
+          qT = 0;
+          qN = 0;
         }
-        slowT = 0;
-        slowN = 0;
       }
     } else {
-      slowT = 0;
-      slowN = 0;
+      qT = 0;
+      qN = 0;
     }
 
     if (params.debug) {
@@ -366,7 +411,7 @@ async function boot() {
         fpsN = 0;
         fpsT = 0;
         const rs = renderer.stats;
-        hud.setDebug(`${fps.toFixed(0)} 帧/秒  渲染 ${rs.avgMs.toFixed(2)} 毫秒  画质 ${quality.toFixed(2)}\n怪 ${rs.enemies}/${state.enemies.length}  弹 ${rs.projectiles}/${state.projectiles.length}\n数字 ${rs.numbers}  粒子 ${rs.particles}  特效 ${rs.fx}`);
+        hud.setDebug(`${fps.toFixed(0)} 帧/秒  渲染 ${rs.avgMs.toFixed(2)} 毫秒  画质 ${quality.toFixed(2)}  ${isGL ? 'WebGL ' + rs.drawCalls + ' 批 ' + rs.quads + ' 块' : 'Canvas 2D'}\n怪 ${rs.enemies}/${state.enemies.length}  弹 ${rs.projectiles}/${state.projectiles.length}\n数字 ${rs.numbers}  粒子 ${rs.particles}  特效 ${rs.fx}`);
       }
     }
   }
@@ -404,10 +449,12 @@ async function boot() {
     // ---- SPEC 之外的补充 (自查用)
     renderer,
     params,
+    getBackend: () => renderer.backend,
     getSeed: () => lastSeed,
     setPaused: (on) => setPaused(on),
     isPaused: () => paused,
     getQuality: () => quality,
+    getDifficulty: () => difficulty.id,
     renderErrorCount: () => renderErrors,
     backToGarage: () => showGarage(),
     stubbed: params.stub,

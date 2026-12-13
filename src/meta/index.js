@@ -5,6 +5,8 @@
  */
 
 export const SAVE_KEY = 'ylkb.save.v1';
+/** 设置 (目前只有难度) 单独存一个键: 存档格式和玩家已有的存档都不用动。 */
+export const SETTINGS_KEY = 'ylkb.settings.v1';
 export const SAVE_VERSION = 1;
 export const START_COINS = 200;
 export const MAX_TIER = 5;
@@ -291,6 +293,16 @@ export function createMeta(storage = defaultStorage()) {
   /** @type {Save} */
   let save = load();
 
+  /** @returns {{difficulty: string}} 读不到或损坏时给默认值, 不抛异常 */
+  function loadSettings() {
+    try {
+      const d = JSON.parse(store.getItem(SETTINGS_KEY) || 'null');
+      if (d && typeof d === 'object' && !Array.isArray(d) && typeof d.difficulty === 'string' && d.difficulty.length <= 32) return { difficulty: d.difficulty };
+    } catch { /* 损坏: 用默认值 */ }
+    return { difficulty: 'normal' };
+  }
+  let settings = loadSettings();
+
   function persist() {
     try { store.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* 存储不可用: 只留在内存里 */ }
     for (const fn of [...listeners]) {
@@ -421,6 +433,20 @@ export function createMeta(storage = defaultStorage()) {
     subscribe(fn) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };
+    },
+
+    /** 难度 id (SPEC M14)。meta 不认识具体有哪些难度, 只负责存; 是否合法由 core 的 getDifficulty 判断。 */
+    difficulty() {
+      return settings.difficulty;
+    },
+    /** @param {string} id */
+    setDifficulty(id) {
+      if (typeof id !== 'string' || !id || id.length > 32 || id === settings.difficulty) return;
+      settings = { difficulty: id };
+      try { store.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* 存储不可用: 只留在内存里 */ }
+      for (const fn of [...listeners]) {
+        try { fn(); } catch { /* 监听者的错误不影响设置 */ }
+      }
     },
 
     /** 清档, 回到新存档。 */

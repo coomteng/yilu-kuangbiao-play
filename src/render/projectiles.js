@@ -5,7 +5,7 @@
 // 性能: 所有贴图都按当前画布缩放预渲染; 有方向的弹体用 lazyRotSet 预先转好角度, 主画布上只做整像素直贴。
 // 每帧两趟: 先画发光的部分 (彗尾、光晕 → 半分辨率的发光层, 之后一次性 'lighter' 合成), 再 'source-over' 画本体。
 import {
-  TAU, makeSprite, lazyRotSet, SpriteCache, blit, gblit, glowScale, rgba, shade, elementColor,
+  TAU, makeSprite, lazyRotSet, SpriteCache, blit, gblit, gblitRot, glowScale, rgba, shade, elementColor,
 } from './util.js';
 import { P_GLOW, P_SMOKE } from './particles.js';
 
@@ -660,7 +660,7 @@ export function createProjectileLayer(particles) {
           while (li < SKULL_TAILS.length - 1 && dist > SKULL_TAILS[li + 1]) li++;
           // 快消失时整体淡出; 平时亮度轻轻起伏
           gctx.globalAlpha = p.life < 0.25 ? Math.max(0, p.life / 0.25) : 0.86 + 0.14 * Math.sin(t * 17 + o.seed * 40);
-          gblit(gv, sp.tails[li].get(p.angle), p.x, p.y);
+          gblitRot(gv, sp.tails[li], p.angle, p.x, p.y);
         }
         gctx.globalAlpha = 1;
       },

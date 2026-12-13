@@ -15,6 +15,7 @@ import { createRng } from './rng.js';
 import { Grid, COLS, ROWS } from './grid.js';
 import { ENEMY_TYPES, ELITE } from './enemyTypes.js';
 import { STAGES } from './stages.js';
+import { getDifficulty, applyDifficulty } from './difficulty.js';
 
 /** SPEC 5.1 的基准 CarStats (新存档)。carStats 缺的字段用它补。 */
 export const BASE_CAR_STATS = Object.freeze({
@@ -65,18 +66,22 @@ function byDistToSortPoint(a, b) {
 }
 
 /**
- * @param {{stageId?: number, carStats?: any, skillSystem?: any, seed?: number, noSpawn?: boolean}} [opts]
+ * @param {{stageId?: number, carStats?: any, skillSystem?: any, seed?: number, noSpawn?: boolean, difficulty?: string}} [opts]
  *   noSpawn: 关掉自动刷怪和 Boss 时间表 (只给测试 / 基准用, 不在 SPEC 里)
+ *   difficulty: 'easy' | 'normal' | 'hard' (SPEC M14); 缺省或不认识的值 = 'normal', 与没有难度设置时逐位相同
  */
-export function createGame({ stageId = 1, carStats, skillSystem, seed = 1, noSpawn = false } = {}) {
-  const stage = STAGES.find((s) => s.id === stageId);
-  if (!stage) throw new Error(`createGame: 未知的关卡 stageId=${stageId}`);
+export function createGame({ stageId = 1, carStats, skillSystem, seed = 1, noSpawn = false, difficulty } = {}) {
+  const baseStage = STAGES.find((s) => s.id === stageId);
+  if (!baseStage) throw new Error(`createGame: 未知的关卡 stageId=${stageId}`);
+  const diff = getDifficulty(difficulty);
+  const stage = applyDifficulty(baseStage, diff);
   const skills = skillSystem || NOOP_SKILLS;
   const rng = createRng(seed);
   const grid = new Grid();
 
   const stats = { ...BASE_CAR_STATS, ...(carStats || {}) };
   stats.startSkills = Array.from((carStats && carStats.startSkills) || BASE_CAR_STATS.startSkills);
+  if (diff.cooldown !== 1) stats.cooldownMul *= diff.cooldown;
 
   const player = {
     x: 0, y: 0, vx: 0, vy: 0, angle: -Math.PI / 2, r: PLAYER_R,
@@ -97,7 +102,7 @@ export function createGame({ stageId = 1, carStats, skillSystem, seed = 1, noSpa
   /** @type {any[]} */ const pickups = [];
   const state = {
     /** @type {'playing'|'levelup'|'won'|'lost'} */ phase: 'playing',
-    time: 0, stageId: stage.id, duration: stage.duration,
+    time: 0, stageId: stage.id, duration: stage.duration, difficulty: diff.id,
     player, enemies, projectiles, zones, pickups,
     /** @type {any} */ boss: null,
     /** @type {any[]|null} */ choices: null,

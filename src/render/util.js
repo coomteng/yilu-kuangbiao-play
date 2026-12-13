@@ -177,6 +177,27 @@ export function gblitScaled(gv, sp, wx, wy, d) {
   if (y + pd > gv.y1) gv.y1 = Math.ceil(y + pd);
 }
 
+/**
+ * 往发光层贴一张"有朝向"的精灵 (lazyRotSet 的集合), 锚点对准世界坐标 (wx, wy)。
+ * Canvas 2D: 挑预先转好的那一张直贴 (旋转贴图在软件渲染下很慢)。
+ * WebGL: 只用朝向 0 的那一张, 由显卡转 — 不必为每个角度各存一张大图, 同一种彗尾也就都在同一张贴图里。
+ */
+export function gblitRot(gv, set, angle, wx, wy) {
+  const g = gv.ctx;
+  if (!g.isGL) {
+    gblit(gv, set.get(angle), wx, wy);
+    return;
+  }
+  const sp = set.get(0);
+  const cx = wx * gv.S + gv.offX, cy = wy * gv.S + gv.offY;
+  g.drawRot(sp.img, cx, cy, sp.ox, sp.oy, Math.cos(angle), Math.sin(angle));
+  const r = sp.rad || (sp.rad = Math.ceil(Math.hypot(Math.max(sp.ox, sp.pw - sp.ox), Math.max(sp.oy, sp.ph - sp.oy))) + 1);
+  if (cx - r < gv.x0) gv.x0 = Math.floor(cx - r);
+  if (cy - r < gv.y0) gv.y0 = Math.floor(cy - r);
+  if (cx + r > gv.x1) gv.x1 = Math.ceil(cx + r);
+  if (cy + r > gv.y1) gv.y1 = Math.ceil(cy + r);
+}
+
 /** 复制一个精灵并用 source-atop 着色 (受击闪白、冻结等); after(g) 可以再往上画东西 (逻辑单位, 原点在中心) */
 export function tintSprite(sp, fillStyle, after) {
   const c = document.createElement('canvas');

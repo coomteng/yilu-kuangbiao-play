@@ -157,6 +157,11 @@ const CSS = `
 
 .gar-dock{position:relative;flex:none;z-index:8;padding:8px 0 calc(10px + env(safe-area-inset-bottom,0px));
   background:#0c0d10;border-top:1px solid #3a3020;box-shadow:0 -8px 14px rgba(0,0,0,.55)}
+.gar-diff{display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:5px;align-items:center;margin-bottom:5px}
+.gar-diff-l{font-size:11.5px;color:var(--gar-dim);padding:0 4px 0 2px}
+.gar-diffbtn{height:28px;border-radius:8px;background:var(--gar-panel) !important;border:1px solid var(--gar-line) !important;font-size:13px;font-weight:800;text-align:center;min-width:0}
+.gar-diffbtn.gar-sel{border-color:var(--gar-haz) !important;background:linear-gradient(180deg,#4a3a14,#2a2416) !important;color:var(--gar-haz);box-shadow:0 0 10px rgba(242,194,48,.3)}
+.gar-diffdesc{font-size:11px;color:var(--gar-dim);text-align:center;margin:0 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:15px}
 .gar-stages{display:grid;gap:5px}
 .gar-stagebtn{padding:4px 2px 5px;border-radius:8px;background:var(--gar-panel) !important;border:1px solid var(--gar-line) !important;text-align:center;overflow:hidden;min-width:0}
 .gar-stagebtn b{display:block;font-size:10.5px;font-weight:400;color:var(--gar-dim)}
@@ -178,7 +183,7 @@ const CSS = `
 @media (max-width:400px){.gar-part{grid-template-columns:36px minmax(0,1fr) 72px;gap:7px;padding:8px 7px 8px 9px}
   .gar-icon{width:36px;height:36px;font-size:20px}.gar-cur,.gar-next{font-size:11px;letter-spacing:-.2px}.gar-upbtn-t{font-size:14.5px}.gar-upbtn-c{font-size:12px}}
 @media (max-height:780px){.gar-canvas{height:164px}.gar-tierdesc{display:none}.gar-top{padding:7px 2px 6px}.gar-title{font-size:23px}.gar-subtitle{display:none}
-  .gar-stagedesc{display:none}.gar-stages{margin-bottom:7px}.gar-start{height:54px}}
+  .gar-stagedesc{display:none}.gar-stages{margin-bottom:7px}.gar-start{height:54px}.gar-diffdesc{display:none}.gar-diff{margin-bottom:6px}}
 @media (max-height:560px){.gar-root{display:block;overflow-y:auto}.gar-scroll{overflow:visible}.gar-head{box-shadow:none}.gar-dock{position:sticky;bottom:0}}
 `;
 
@@ -220,7 +225,8 @@ function injectStyle(doc) {
  * 挂载车库界面。
  * @param {HTMLElement} rootEl
  * @param {any} meta  createMeta() 的返回值
- * @param {{stages?: Array<{id: number, name?: string, desc?: string}>, onStart?: (stageId: number) => void}} [opts]
+ * @param {{stages?: Array<{id: number, name?: string, desc?: string}>, onStart?: (stageId: number) => void,
+ *          difficulties?: Array<{id: string, name: string, desc?: string}>}} [opts]  difficulties: 难度列表 (SPEC M14); 不给就不显示难度一行
  * @returns {{destroy(): void, refresh(): void}}
  */
 export function mountGarage(rootEl, meta, opts = {}) {
@@ -228,6 +234,7 @@ export function mountGarage(rootEl, meta, opts = {}) {
   const win = /** @type {Window & typeof globalThis} */ (doc.defaultView);
   const stages = Array.isArray(opts.stages) ? opts.stages : [];
   const onStart = typeof opts.onStart === 'function' ? opts.onStart : null;
+  const difficulties = Array.isArray(opts.difficulties) && typeof meta.difficulty === 'function' ? opts.difficulties : [];
   injectStyle(doc);
 
   /**
@@ -442,6 +449,20 @@ export function mountGarage(rootEl, meta, opts = {}) {
     stagesBox.appendChild(b);
     return b;
   });
+  // 难度: 一行三个按钮
+  const diffBox = el('div', 'gar-diff');
+  diffBox.appendChild(el('span', 'gar-diff-l', '难度'));
+  const diffBtns = difficulties.map((d) => {
+    /** @type {HTMLButtonElement} */
+    const b = el('button', 'gar-diffbtn', d.name);
+    b.type = 'button';
+    b.dataset.testid = `difficulty-${d.id}`;
+    b.title = d.desc || '';
+    diffBox.appendChild(b);
+    return b;
+  });
+  const diffDesc = el('div', 'gar-diffdesc');
+  diffDesc.dataset.testid = 'difficulty-desc';
   const stageDesc = el('div', 'gar-stagedesc');
   /** @type {HTMLButtonElement} */
   const startBtn = el('button', 'gar-start');
@@ -450,6 +471,10 @@ export function mountGarage(rootEl, meta, opts = {}) {
   startBtn.appendChild(el('span', 'gar-start-t', '出发'));
   const startSub = el('span', 'gar-start-s');
   startBtn.appendChild(startSub);
+  if (difficulties.length) {
+    dockCol.appendChild(diffBox);
+    dockCol.appendChild(diffDesc);
+  }
   if (stages.length) {
     dockCol.appendChild(stagesBox);
     dockCol.appendChild(stageDesc);
@@ -647,7 +672,11 @@ export function mountGarage(rootEl, meta, opts = {}) {
     });
     const sel = stages.find((s) => s.id === selectedStage) || null;
     stageDesc.textContent = sel ? sel.desc || '' : '';
-    startSub.textContent = sel ? `第 ${stages.indexOf(sel) + 1} 关 · ${sel.name || ''}` : '';
+    // 难度 (存的 id 不认识时按"普通"或第一项显示)
+    const curDiff = difficulties.length ? difficulties.find((d) => d.id === meta.difficulty()) || difficulties.find((d) => d.id === 'normal') || difficulties[0] : null;
+    difficulties.forEach((d, i) => diffBtns[i].classList.toggle('gar-sel', d === curDiff));
+    diffDesc.textContent = curDiff ? curDiff.desc || '' : '';
+    startSub.textContent = (sel ? `第 ${stages.indexOf(sel) + 1} 关 · ${sel.name || ''}` : '') + (curDiff ? `${sel ? ' · ' : ''}${curDiff.name}` : '');
     startBtn.dataset.stage = selectedStage === null ? '' : String(selectedStage);
 
     // 战绩
@@ -726,6 +755,12 @@ export function mountGarage(rootEl, meta, opts = {}) {
     on(stageBtns[i], 'click', () => {
       if (!isUnlocked(s)) return;
       selectedStage = s.id;
+      update();
+    });
+  });
+  difficulties.forEach((d, i) => {
+    on(diffBtns[i], 'click', () => {
+      meta.setDifficulty(d.id); // meta 通知监听者 → 车库刷新
       update();
     });
   });
