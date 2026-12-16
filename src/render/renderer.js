@@ -8,6 +8,9 @@
 //   r.render(state, fxDt)                     每帧: fxDt = 表现用的时间步 (暂停时传 0)
 import { drawCar, carShadowPath, CAR_SHADOW } from '../meta/carArt.js';
 import { createGL2D } from './gl2d.js';
+import { createCamera } from './camera3d.js';
+import { createModels3D } from './models3d.js';
+import { parseColor } from './util.js';
 import { TAU, setSpriteScale, mulberry32, GLOW_DIV, fin, pos } from './util.js';
 import { createGround } from './ground.js';
 import { createEnemyLayer } from './enemies.js';
@@ -29,18 +32,31 @@ const CAR_HALF = 152;
  * @param {object} o
  * @param {HTMLCanvasElement} o.canvas
  * @param {any} o.ENEMY_TYPES
- * @param {'auto'|'webgl'|'2d'} [o.backend] 'auto' (默认): 能用 WebGL 就用, 不能就用 Canvas 2D
+ * @param {'auto'|'webgl'|'2d'|'3d'} [o.backend] 'auto' (默认): 能用 WebGL 就用, 不能就用 Canvas 2D。
+ *   '3d' (原型): 斜视的透视相机, 怪和车是 3D 模型, 其余图层贴在地面上; 设备不支持时退回 'webgl' 或 '2d'
+ * @param {{pitch?: number, fov?: number, width?: number, lead?: number}} [o.camera] 3D 画法的相机 (见 camera3d.js)
  */
-export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBackend = 'auto' }) {
+export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBackend = 'auto', camera: cameraOpts }) {
   let canvas = canvas0;
   /** @type {any} */
   let ctx = null;
   let backend = '2d';
+  /** @type {any} 3D 画法: 模型的绘制 */
+  let models = null;
   if (wantBackend !== '2d') {
-    const g = createGL2D(canvas);
+    const g = createGL2D(canvas, { depth: wantBackend === '3d' });
     if (g && !g.broken) {
       ctx = g;
       backend = 'webgl';
+      if (wantBackend === '3d') {
+        try {
+          models = createModels3D(g.gl);
+        } catch (err) {
+          console.warn('3D init failed, using the 2D WebGL renderer:', err);
+          models = null;
+        }
+        if (models) backend = '3d';
+      }
     } else if (g && g.broken) {
       // 这张画布已经被 WebGL 占用了, 不能再拿 2D: 换一张一模一样的
       const fresh = /** @type {HTMLCanvasElement} */ (canvas.cloneNode(false));
@@ -49,7 +65,15 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
     }
   }
   if (!ctx) ctx = canvas.getContext('2d', { alpha: false });
-  const isGL = backend === 'webgl';
+  const is3D = backend === '3d';
+  const isGL = backend !== '2d';
+  const cam = is3D ? createCamera({ farLimit: 1150, ...(cameraOpts || {}) }) : null;
+  /** 3D: 各图层出坐标用的"俯视像素"范围 (不是真的画布); 2D: 就是画布 */
+  let lw = 0, lh = 0;
+  const fog = { start: 1e9, end: 2e9, color: [0, 0, 0] };
+  /** 原型量性能用的开关: 关掉影子 / 全部用面数少的模型 / 不摆腿 */
+  const x3d = { noshadow: false, low: false, noanim: false };
+  const pt = [0, 0, 0];
   const ground = createGround();
   const particles = createParticles();
   const enemies = createEnemyLayer(ENEMY_TYPES);
@@ -106,7 +130,7 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
     },
     lx: 0, ly: 0,
   };
-  const stats = { ms: 0, avgMs: 0, maxMs: 0, frames: 0, enemies: 0, projectiles: 0, numbers: 0, numbersDrawn: 0, particles: 0, fx: 0, quads: 0, drawCalls: 0 };
+  const stats = { ms: 0, avgMs: 0, maxMs: 0, frames: 0, triangles: 0, enemies: 0, projectiles: 0, numbers: 0, numbersDrawn: 0, particles: 0, fx: 0, quads: 0, drawCalls: 0 };
   /** 自查用: 把某一层关掉来量它的耗时, 例如 renderer.skip.enemies = true */
   const skip = { ground: false, zones: false, pickups: false, particles: false, enemies: false, player: false, projectiles: false, fx: false, numbers: false };
   // 发光层: 半分辨率的离屏画布, 柔光都画在这里, 每帧一次性 'lighter' 合成 (见 util.js 的 GLOW_DIV)。
@@ -139,11 +163,33 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
     if (canvas.width !== rw) canvas.width = rw;
     if (canvas.height !== rh) canvas.height = rh;
     const oldS = S;
-    S = pw / viewW;
+    if (is3D) {
+      // 贴图的精度按"目标点那一行"的放大倍数定; 各图层的坐标范围 = 相机能看到的那块地面
+      cam.setAspect(pw / ph);
+      S = Math.min(2, pw / cam.width);
+      const fp = cam.footprint;
+      lw = Math.ceil((fp.maxX - fp.minX) * S);
+      lh = Math.ceil((fp.maxY - fp.minY) * S);
+      // 最远处的地面起一点雾, 把视野的尽头盖住
+      cam.setTarget(0, 0);
+      cam.project(0, fp.minY, 0, pt);
+      fog.end = pt[2];
+      cam.project(0, fp.minY * 0.8, 0, pt);
+      fog.start = fp.clamped ? pt[2] : fog.end * 4;
+    } else {
+      S = pw / viewW;
+      lw = pw;
+      lh = ph;
+    }
     setSpriteScale(S);
-    glowW = Math.ceil(pw / GLOW_DIV) + 2;
-    glowH = Math.ceil(ph / GLOW_DIV) + 2;
-    if (isGL) {
+    glowW = Math.ceil(lw / GLOW_DIV) + 2;
+    glowH = Math.ceil(lh / GLOW_DIV) + 2;
+    if (is3D) {
+      // 发光层的帧缓冲不用比屏幕更细
+      const k = Math.min(1, ((quality * pw) / lw) * 1.2);
+      ctx.resize3D(lw, lh, glowW, glowH, Math.max(1, Math.ceil(glowW * k)), Math.max(1, Math.ceil(glowH * k)), rw, rh, pw, ph);
+      if (S !== oldS) ctx.resetAtlas();
+    } else if (isGL) {
       ctx.resize(pw, ph, glowW, glowH, rw, rh);
       if (S !== oldS) ctx.resetAtlas(); // 贴图是按缩放生成的: 缩放变了, 旧的都没用了
     } else {
@@ -162,6 +208,10 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
 
   function begin(opts = {}) {
     ground.setPalette(opts.ground);
+    if (is3D) {
+      const c = parseColor(ground.base);
+      fog.color = [(c[0] / 255) * 0.72, (c[1] / 255) * 0.74, (c[2] / 255) * 0.8];
+    }
     appearance = opts.appearance || { tier: 1, parts: {} };
     particles.clear();
     numbers.clear();
@@ -179,6 +229,10 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
 
   function inView(x, y, state, margin = 60) {
     const p = state.player;
+    if (is3D) {
+      const fp = cam.footprint, dx = x - p.x, dy = y - p.y + cam.lead;
+      return dx > fp.minX - margin && dx < fp.maxX + margin && dy > fp.minY - margin && dy < fp.maxY + margin;
+    }
     return Math.abs(x - p.x) < viewW / 2 + margin && Math.abs(y - p.y) < viewH / 2 + margin;
   }
 
@@ -369,6 +423,91 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
+  // ------------------------------------------------------------ 3D 画法 (原型)
+  /** @type {Record<string, {main: number, accent: number}>} */
+  const tintCache = {};
+  function tintOf(type) {
+    let c = tintCache[type];
+    if (!c) {
+      const def = ENEMY_TYPES[type] || { color: '#4f8fe0', accent: '#2b5aa6' };
+      const a = parseColor(def.color), b = parseColor(def.accent || def.color);
+      c = tintCache[type] = { main: (a[0] << 16) | (a[1] << 8) | a[2], accent: (b[0] << 16) | (b[1] << 8) | b[2] };
+    }
+    return c;
+  }
+  /** 把怪和车交给模型的绘制 (位置都减去相机的目标点) */
+  function collectModels(state) {
+    const p = state.player, gt = state.time;
+    const fp = cam.footprint, tx = cam.tx, ty = cam.ty;
+    // 视野是个梯形: 越远越宽
+    const slope = (fp.farHalf - fp.nearHalf) / (fp.minY - fp.maxY);
+    models.begin();
+    const list = skip.enemies ? [] : state.enemies;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (e.dead) continue;
+      const r = e.r > 0 ? Math.min(160, e.r) : 14;
+      const dx = e.x - tx, dy = e.y - ty;
+      if (!(dy > fp.minY - r * 3 && dy < fp.maxY + r)) continue; // 视野外, 或坐标不是数
+      const half = fp.nearHalf + (dy - fp.maxY) * slope + r * 1.5;
+      if (dx < -half || dx > half) continue;
+      const c = tintOf(e.type);
+      const frozen = e.frozenUntil > gt;
+      const flash = e.hitFlash > 0 ? 200 : 0;
+      // 走路的节奏: 小的快, 大的慢; 冻住时不动
+      const swing = frozen || x3d.noanim ? 0 : Math.sin(t * (150 / (r + 8)) + e.id * 1.7) * 0.62;
+      models.addHumanoid(dx, dy, r, Math.atan2(p.y - e.y, p.x - e.x), swing, frozen ? 0x9fd8ff : c.main, frozen ? 0x7fb8e8 : c.accent, flash, x3d.low);
+      if (!x3d.noshadow) models.addShadow(dx, dy, r * 0.95, 78);
+    }
+    if (!playerGone && !skip.player) {
+      const blink = state.phase === 'playing' && p.invulnUntil > state.time && ((t * 22) | 0) & 1;
+      models.setCar(appearance.tier || 1, p.x - tx, p.y - ty, p.angle, blink ? 120 : 255);
+      models.addShadow(p.x - tx, p.y - ty, 30 + (appearance.tier || 1) * 5, 96);
+    }
+  }
+  /** 世界坐标 → 画布满画质的像素, 写进 pt */
+  function toScreen(x, y, z) {
+    cam.project(x, y, z, pt);
+    pt[0] *= pw;
+    pt[1] *= ph;
+  }
+  const numView = { ctx, S: 1, offX: 0, offY: 0, pw: 0, ph: 0, numberMode: 'atlas', pt, project: (x, y) => toScreen(x, y, 30) };
+  /** 屏幕坐标的东西: 伤害数字和血条 */
+  function drawOverlay3D(state) {
+    ctx.setBatch('overlay');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    const k = pw / 720; // 和 2D 画法在屏幕上一样大
+    const bar = (x, y, z, w, f, color) => {
+      toScreen(x, y, z);
+      if (!(pt[2] > 0)) return;
+      const bw = w * k, bh = Math.max(3, 5 * k), bx = Math.round(pt[0] - bw / 2), by = Math.round(pt[1]);
+      ctx.fillStyle = 'rgba(8,10,14,0.78)';
+      ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+      ctx.fillStyle = color;
+      ctx.fillRect(bx, by, Math.max(0, bw * f), bh);
+    };
+    const list = state.enemies;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (e.dead || (!e.elite && !e.boss) || !(e.hp < e.maxHp)) continue;
+      if (!inView(e.x, e.y, state, 0)) continue;
+      bar(e.x, e.y, e.r * 2.75, Math.min(120, e.r * 2), e.hp / e.maxHp, e.boss ? '#ff4a3a' : '#ffc83a');
+    }
+    const p = state.player;
+    if (!playerGone && p.hp > 0) {
+      const f = Math.max(0, p.hp / p.maxHp);
+      bar(p.x, p.y, 62, 64, f, f > 0.5 ? '#6fe05a' : f > 0.25 ? '#ffc83a' : '#ff4a3a');
+    }
+    if (!skip.numbers) {
+      numView.S = k;
+      numView.pw = pw;
+      numView.ph = ph;
+      numbers.draw(numView);
+    }
+  }
+
   /**
    * @param {any} state game.state
    * @param {number} fxDt 表现用的时间步 (秒); 暂停 / 三选一时传 0, 画面就冻住
@@ -393,12 +532,19 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
       shakeAmp *= Math.exp(-9 * dt);
     } else shakeAmp = 0;
     v.S = S;
-    v.pw = pw;
-    v.ph = ph;
+    v.pw = lw;
+    v.ph = lh;
     v.t = t;
     v.frame = frame;
-    v.offX = Math.round(pw / 2 - (p.x + shx) * S);
-    v.offY = Math.round(ph / 2 - (p.y + shy) * S);
+    if (is3D) {
+      // 各图层的"俯视像素" (0, 0) = 相机能看到的那块地面的左上角
+      cam.setTarget(p.x + shx, p.y + shy);
+      v.offX = Math.round((-cam.tx - cam.footprint.minX) * S);
+      v.offY = Math.round((-cam.ty - cam.footprint.minY) * S);
+    } else {
+      v.offX = Math.round(pw / 2 - (p.x + shx) * S);
+      v.offY = Math.round(ph / 2 - (p.y + shy) * S);
+    }
 
     if (isGL) ctx.beginFrame();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -407,10 +553,10 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
 
     // (WebGL: 每一层开始前说明它的贴图放进哪一组贴图页, 同一层的贴图在同一页, 一帧里换页的次数就少)
     if (isGL) ctx.group = 'ground';
-    if (!skip.ground) ground.draw(ctx, S, v.offX, v.offY, pw, ph);
+    if (!skip.ground) ground.draw(ctx, S, v.offX, v.offY, lw, lh);
     else {
       ctx.fillStyle = ground.base;
-      ctx.fillRect(0, 0, pw, ph);
+      ctx.fillRect(0, 0, lw, lh);
     }
     if (isGL) ctx.group = 'fx';
     if (!skip.zones) fx.drawZones(v, state, dt);
@@ -418,9 +564,15 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
     if (!skip.pickups) pickups.draw(v, state);
     if (isGL) ctx.group = 'particles';
     if (!skip.particles) particles.drawNormal(v);
-    if (isGL) ctx.group = 'enemies';
-    if (!skip.enemies) enemies.draw(v, state);
-    if (!skip.player) drawPlayer(state);
+    if (is3D) {
+      // 怪和车是模型, 在地面之后、特效之前画; 之后的图层进"离地的平面"那一批
+      collectModels(state);
+      ctx.setBatch('over');
+    } else {
+      if (isGL) ctx.group = 'enemies';
+      if (!skip.enemies) enemies.draw(v, state);
+      if (!skip.player) drawPlayer(state);
+    }
     if (isGL) ctx.group = 'particles';
 
     // 发光的东西: 柔光 → 发光层; 细线 (闪电、光束) → 直接在主画布上 'lighter'
@@ -458,16 +610,27 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
     if (isGL) ctx.group = 'proj';
     if (!skip.projectiles) projectiles.drawBody(v, state, dt);
 
-    if (!skip.numbers) numbers.draw(v);
-    bossPointer(state);
-    if (isGL) ctx.endFrame();
+    if (is3D) {
+      drawOverlay3D(state);
+      const s = v.offX, o = v.offY;
+      ctx.endFrame3D({
+        vp: cam.vp, invS: 1 / S, mapX: -s / S - cam.tx, mapY: -o / S - cam.ty, zOver: 16, depthOver: false,
+        fogCol: fog.color, fogStart: fog.start, fogEnd: fog.end,
+        drawModels: () => models.draw(cam.vp, fog),
+      });
+    } else {
+      if (!skip.numbers) numbers.draw(v);
+      bossPointer(state);
+      if (isGL) ctx.endFrame();
+    }
 
     const ms = performance.now() - t0;
     stats.ms = ms;
     stats.frames++;
     stats.avgMs += (ms - stats.avgMs) * 0.05;
     if (ms > stats.maxMs) stats.maxMs = ms;
-    stats.enemies = enemies.drawn;
+    stats.enemies = is3D ? models.humanoids : enemies.drawn;
+    stats.triangles = is3D ? models.triangles : 0;
     stats.projectiles = projectiles.drawn;
     stats.numbers = numbers.count;
     stats.numbersDrawn = skip.numbers ? 0 : numbers.drawn;
@@ -496,8 +659,11 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
     },
     numbers,
     kinds: { projectile: projectiles.kinds, fx: fx.kinds, zone: fx.zoneKinds },
-    /** 'webgl' 或 '2d' */
+    /** '3d'、'webgl' 或 '2d' */
     backend,
+    /** 3D 画法的相机 (别的画法是 null) */
+    camera: cam,
+    x3d,
     /** 实际在用的画布 (WebGL 初始化失败时会换一张) */
     get canvas() {
       return canvas;

@@ -12,6 +12,10 @@
 //     (贴图都用线性过滤; 满画质时精灵是整像素直贴, 线性过滤和最近邻的结果相同。)
 //
 // 不支持的: 文字 (伤害数字用位图数字, 见 numbers.js)、渐变、裁剪、save / restore。
+//
+// 3D 画法 (renderer3d.js) 也用这个后端: createGL2D(canvas, {depth: true}) 之后, 各图层照旧按"俯视的像素坐标"出四边形,
+// 但分进三批 (setBatch): 'main' = 贴在地面上、在模型下面的; 'over' = 浮在离地一点的平面上、在模型之后画的 (弹体、特效);
+// 'overlay' = 真正的屏幕坐标 (伤害数字)。endFrame3D() 把前两批用透视相机画到地面平面上, 中间插入 3D 模型。
 import { parseColor } from './util.js';
 
 const TAU = Math.PI * 2;
@@ -35,6 +39,25 @@ precision mediump float;
 #endif
 uniform sampler2D uTex; varying vec2 vUv; varying lowp vec4 vCol;
 void main() { gl_FragColor = texture2D(uTex, vUv) * vCol; }`;
+
+// 3D: 把"俯视的像素坐标"映射回地面上的世界坐标, 再过透视相机。uMap = (1 / S, x 偏移, y 偏移, 离地高度)
+const VS_PLANE = `
+attribute vec2 aPos; attribute vec2 aUv; attribute vec4 aCol;
+uniform mat4 uVP; uniform vec4 uMap; uniform vec2 uInvTex; uniform vec2 uFogRange;
+varying highp vec2 vUv; varying lowp vec4 vCol; varying mediump float vFog;
+void main() {
+  vUv = aUv * uInvTex; vCol = aCol;
+  gl_Position = uVP * vec4(aPos * uMap.x + uMap.yz, uMap.w, 1.0);
+  vFog = clamp((gl_Position.w - uFogRange.x) * uFogRange.y, 0.0, 1.0);
+}`;
+const FS_PLANE = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uTex; uniform vec3 uFogCol; varying vec2 vUv; varying lowp vec4 vCol; varying mediump float vFog;
+void main() { vec4 c = texture2D(uTex, vUv) * vCol; gl_FragColor = vec4(c.rgb * (1.0 - vFog) + uFogCol * (c.a * vFog), c.a); }`;
 
 const cssCache = new Map();
 /** CSS 颜色 → [r, g, b (0..255), a (0..1)] */
@@ -98,14 +121,15 @@ function quad(b, tex, x0, y0, u0, v0, c0, x1, y1, u1, v1, c1, x2, y2, u2, v2, c2
 
 /**
  * @param {HTMLCanvasElement} canvas
+ * @param {{depth?: boolean}} [opts] depth: 要深度缓冲 (3D 画法用)
  * @returns {any} 后端对象; 拿不到 WebGL 时返回 null (画布还没被占用, 可以改用 2D);
  *   拿到了但初始化失败时返回 {broken: true} (这张画布不能再用于 2D, 调用者要换一张)。
  */
-export function createGL2D(canvas) {
+export function createGL2D(canvas, opts = {}) {
   /** @type {WebGLRenderingContext|null} */
   let gl = null;
   try {
-    const attrs = { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false };
+    const attrs = { alpha: false, antialias: false, depth: !!opts.depth, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false };
     gl = /** @type {any} */ (canvas.getContext('webgl', attrs) || canvas.getContext('experimental-webgl', attrs));
   } catch {
     gl = null;
@@ -130,6 +154,14 @@ export function createGL2D(canvas) {
 
   const main = makeBatch(4096);
   const glowB = makeBatch(1024);
+  // 3D 画法多出来的两批 (2D 画法下一直是空的)
+  const overB = makeBatch(2048);
+  const overlayB = makeBatch(512);
+  /** 现在往哪一批里加四边形 */
+  let cur = main;
+  // 3D: 地面平面用的着色器, 以及俯视像素坐标的范围和画布满画质的像素尺寸
+  let progPlane = null, uPlaneVP = null, uPlaneMap = null, uPlaneInvTex = null, uPlaneFogRange = null, uPlaneFogCol = null;
+  let fullW = 1, fullH = 1;
 
   function initGL() {
     const sh = (type, src) => {
@@ -139,11 +171,29 @@ export function createGL2D(canvas) {
       if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error('shader compile failed: ' + gl.getShaderInfoLog(o));
       return o;
     };
-    prog = gl.createProgram();
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('shader link failed: ' + gl.getProgramInfoLog(prog));
+    const link = (vs, fs) => {
+      const pr = gl.createProgram();
+      gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs));
+      gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs));
+      // 两个着色器的顶点属性用同样的位置, 换着色器时不用重新指定顶点格式
+      gl.bindAttribLocation(pr, 0, 'aPos');
+      gl.bindAttribLocation(pr, 1, 'aUv');
+      gl.bindAttribLocation(pr, 2, 'aCol');
+      gl.linkProgram(pr);
+      if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error('shader link failed: ' + gl.getProgramInfoLog(pr));
+      return pr;
+    };
+    if (opts.depth) {
+      progPlane = link(VS_PLANE, FS_PLANE);
+      gl.useProgram(progPlane);
+      uPlaneVP = gl.getUniformLocation(progPlane, 'uVP');
+      uPlaneMap = gl.getUniformLocation(progPlane, 'uMap');
+      uPlaneInvTex = gl.getUniformLocation(progPlane, 'uInvTex');
+      uPlaneFogRange = gl.getUniformLocation(progPlane, 'uFogRange');
+      uPlaneFogCol = gl.getUniformLocation(progPlane, 'uFogCol');
+      gl.uniform1i(gl.getUniformLocation(progPlane, 'uTex'), 0);
+    }
+    prog = link(VS, FS);
     gl.useProgram(prog);
     locPos = gl.getAttribLocation(prog, 'aPos');
     locUv = gl.getAttribLocation(prog, 'aUv');
@@ -292,9 +342,11 @@ export function createGL2D(canvas) {
 
   // ------------------------------------------------------------ 提交
 
-  function drawBatch(b, rw, rh) {
+  /** @param {any} b 批次 @param {number} rw 2D 着色器: 坐标范围的宽 (3D 的地面平面批次不用) @param {number} rh @param {any} [invTexLoc] 用哪个着色器的 uInvTex (缺省 = 2D 着色器) */
+  function drawBatch(b, rw, rh, invTexLoc) {
     if (!b.n) return;
-    gl.uniform2f(uRes, 2 / rw, 2 / rh);
+    const uIT = invTexLoc || uInvTex;
+    if (!invTexLoc) gl.uniform2f(uRes, 2 / rw, 2 / rh);
     gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(b.buf, 0, b.n * 4 * VB), gl.STREAM_DRAW);
     let base = -1, tw = 0, th = 0;
     const point = (off) => {
@@ -311,7 +363,7 @@ export function createGL2D(canvas) {
       if (tex.w !== tw || tex.h !== th) {
         tw = tex.w;
         th = tex.h;
-        gl.uniform2f(uInvTex, 1 / tw, 1 / th);
+        gl.uniform2f(uIT, 1 / tw, 1 / th);
       }
       let start = c.start, left = c.count;
       if (start + left <= MAX_DRAW) {
@@ -393,11 +445,11 @@ export function createGL2D(canvas) {
         : this.globalCompositeOperation === 'lighter' ? (A | (A << 8) | (A << 16)) >>> 0 : (A | (A << 8) | (A << 16) | (A << 24)) >>> 0;
       const u0 = en.x, v0 = en.y, u1 = en.x + en.w, v1 = en.y + en.h;
       if (this.ident) {
-        quad(main, tex, dx, dy, u0, v0, col, dx + w, dy, u1, v0, col, dx + w, dy + h, u1, v1, col, dx, dy + h, u0, v1, col);
+        quad(cur, tex, dx, dy, u0, v0, col, dx + w, dy, u1, v0, col, dx + w, dy + h, u1, v1, col, dx, dy + h, u0, v1, col);
       } else {
         const a = this.a, b = this.b, c = this.c, d = this.d, e = this.e, f = this.f;
         const x1 = dx + w, y1 = dy + h;
-        quad(main, tex,
+        quad(cur, tex,
           a * dx + c * dy + e, b * dx + d * dy + f, u0, v0, col,
           a * x1 + c * dy + e, b * x1 + d * dy + f, u1, v0, col,
           a * x1 + c * y1 + e, b * x1 + d * y1 + f, u1, v1, col,
@@ -418,7 +470,7 @@ export function createGL2D(canvas) {
     },
 
     _solid() {
-      const last = main.cmdN ? main.cmds[main.cmdN - 1].tex : null;
+      const last = cur.cmdN ? cur.cmds[cur.cmdN - 1].tex : null;
       return last && last.white ? last : whiteTex;
     },
     _color(style) {
@@ -431,11 +483,11 @@ export function createGL2D(canvas) {
       if (!col) return;
       const t = this._solid(), u = t.wu, v = t.wv;
       if (this.ident) {
-        quad(main, t, x, y, u, v, col, x + w, y, u, v, col, x + w, y + h, u, v, col, x, y + h, u, v, col);
+        quad(cur, t, x, y, u, v, col, x + w, y, u, v, col, x + w, y + h, u, v, col, x, y + h, u, v, col);
       } else {
         const a = this.a, b = this.b, c = this.c, d = this.d, e = this.e, f = this.f;
         const x1 = x + w, y1 = y + h;
-        quad(main, t, a * x + c * y + e, b * x + d * y + f, u, v, col, a * x1 + c * y + e, b * x1 + d * y + f, u, v, col,
+        quad(cur, t, a * x + c * y + e, b * x + d * y + f, u, v, col, a * x1 + c * y + e, b * x1 + d * y + f, u, v, col,
           a * x1 + c * y1 + e, b * x1 + d * y1 + f, u, v, col, a * x + c * y1 + e, b * x + d * y1 + f, u, v, col);
       }
     },
@@ -523,7 +575,7 @@ export function createGL2D(canvas) {
           const x0 = px[s0], y0 = py[s0];
           for (let i = 1; i < n - 1; i += 2) {
             const j = s0 + i, k = j + 1, l = i + 2 < n ? j + 2 : k;
-            quad(main, t, x0, y0, u, v, col, px[j], py[j], u, v, col, px[k], py[k], u, v, col, px[l], py[l], u, v, col);
+            quad(cur, t, x0, y0, u, v, col, px[j], py[j], u, v, col, px[k], py[k], u, v, col, px[l], py[l], u, v, col);
           }
           continue;
         }
@@ -554,7 +606,7 @@ export function createGL2D(canvas) {
               if (d1 >= 0 && d2 >= 0 && d3 >= 0) inside = true;
             }
             if (inside) continue;
-            quad(main, t, ax, ay, u, v, col, bx, by, u, v, col, cx2, cy2, u, v, col, cx2, cy2, u, v, col);
+            quad(cur, t, ax, ay, u, v, col, bx, by, u, v, col, cx2, cy2, u, v, col, cx2, cy2, u, v, col);
             for (let j = i; j < len - 1; j++) ear[j] = ear[j + 1];
             len--;
             cut = true;
@@ -566,7 +618,7 @@ export function createGL2D(canvas) {
           const A = ear[0];
           for (let i = 1; i < len - 1; i++) {
             const B = ear[i], C = ear[i + 1];
-            quad(main, t, px[A], py[A], u, v, col, px[B], py[B], u, v, col, px[C], py[C], u, v, col, px[C], py[C], u, v, col);
+            quad(cur, t, px[A], py[A], u, v, col, px[B], py[B], u, v, col, px[C], py[C], u, v, col, px[C], py[C], u, v, col);
           }
         }
       }
@@ -651,9 +703,9 @@ export function createGL2D(canvas) {
           const aRi = ax - amx * hi, aRiY = ay - amy * hi, aRo = ax - amx * ho, aRoY = ay - amy * ho;
           const bLo = bx + bmx * ho, bLoY = by + bmy * ho, bLi = bx + bmx * hi, bLiY = by + bmy * hi;
           const bRi = bx - bmx * hi, bRiY = by - bmy * hi, bRo = bx - bmx * ho, bRoY = by - bmy * ho;
-          quad(main, t, aLo, aLoY, u, v, 0, bLo, bLoY, u, v, 0, bLi, bLiY, u, v, col, aLi, aLiY, u, v, col);
-          if (hi > 0) quad(main, t, aLi, aLiY, u, v, col, bLi, bLiY, u, v, col, bRi, bRiY, u, v, col, aRi, aRiY, u, v, col);
-          quad(main, t, aRi, aRiY, u, v, col, bRi, bRiY, u, v, col, bRo, bRoY, u, v, 0, aRo, aRoY, u, v, 0);
+          quad(cur, t, aLo, aLoY, u, v, 0, bLo, bLoY, u, v, 0, bLi, bLiY, u, v, col, aLi, aLiY, u, v, col);
+          if (hi > 0) quad(cur, t, aLi, aLiY, u, v, col, bLi, bLiY, u, v, col, bRi, bRiY, u, v, col, aRi, aRiY, u, v, col);
+          quad(cur, t, aRi, aRiY, u, v, col, bRi, bRiY, u, v, col, bRo, bRoY, u, v, 0, aRo, aRoY, u, v, 0);
         }
         if (round && !closed) {
           // 圆头: 两端各一个半圆
@@ -668,7 +720,7 @@ export function createGL2D(canvas) {
             const cx = px[p], cy = py[p];
             for (let k = 0; k < K; k += 2) {
               const t0 = (k / K) * Math.PI, t1 = ((k + 1) / K) * Math.PI, t2 = ((k + 2) / K) * Math.PI;
-              quad(main, t, cx, cy, u, v, col,
+              quad(cur, t, cx, cy, u, v, col,
                 cx + hw * (Math.cos(t0) * nx + Math.sin(t0) * dx), cy + hw * (Math.cos(t0) * ny + Math.sin(t0) * dy), u, v, col,
                 cx + hw * (Math.cos(t1) * nx + Math.sin(t1) * dx), cy + hw * (Math.cos(t1) * ny + Math.sin(t1) * dy), u, v, col,
                 cx + hw * (Math.cos(t2) * nx + Math.sin(t2) * dx), cy + hw * (Math.cos(t2) * ny + Math.sin(t2) * dy), u, v, col);
@@ -723,7 +775,7 @@ export function createGL2D(canvas) {
       const col = 0x00ffffff; // 叠加
       // 帧缓冲的贴图是上下颠倒的 (第 0 行在下面)
       const v0 = gh - sy, v1 = gh - (sy + sh);
-      quad(main, fboTex, dx, dy, sx, v0, col, dx + dw, dy, sx + sw, v0, col, dx + dw, dy + dh, sx + sw, v1, col, dx, dy + dh, sx, v1, col);
+      quad(cur, fboTex, dx, dy, sx, v0, col, dx + dw, dy, sx + sw, v0, col, dx + dw, dy + dh, sx + sw, v1, col, dx, dy + dh, sx, v1, col);
     },
 
     // ---------------------------------------------------------- 一帧的开头和结尾
@@ -732,6 +784,11 @@ export function createGL2D(canvas) {
       main.cmdN = 0;
       glowB.n = 0;
       glowB.cmdN = 0;
+      overB.n = 0;
+      overB.cmdN = 0;
+      overlayB.n = 0;
+      overlayB.cmdN = 0;
+      cur = main;
       this.setTransform(1, 0, 0, 1, 0, 0);
       this.globalAlpha = 1;
       this.globalCompositeOperation = 'source-over';
@@ -759,6 +816,106 @@ export function createGL2D(canvas) {
     },
     quads: 0,
     drawCalls: 0,
+
+    // ---------------------------------------------------------- 3D 画法
+    /** 之后的四边形加进哪一批: 'main' (地面上, 模型下面) / 'over' (离地的平面, 模型之后) / 'overlay' (屏幕坐标) */
+    setBatch(name) {
+      cur = name === 'over' ? overB : name === 'overlay' ? overlayB : main;
+    },
+    /** WebGL 上下文 (3D 画法自己画模型时用) */
+    get gl() {
+      return gl;
+    },
+    /**
+     * 3D 画法一帧的收尾。顺序: 发光层 → 清屏 → 地面批次 (不测深度) → drawModels() → 离地批次 (测深度, 不写) → 屏幕批次。
+     * @param {object} o
+     * @param {Float32Array} o.vp     相机矩阵: (世界坐标 − 目标点) → 裁剪坐标
+     * @param {number} o.invS         1 / S (俯视像素 → 世界单位)
+     * @param {number} o.mapX         俯视像素 0 对应的世界 x (相对目标点)   @param {number} o.mapY
+     * @param {number} o.zOver        'over' 批次离地多高 (世界单位)
+     * @param {boolean} o.depthOver   'over' 批次要不要被模型挡住
+     * @param {number[]} o.fogCol     雾的颜色 [r, g, b] 0..1; 也是清屏的颜色
+     * @param {number} o.fogStart     离相机多远开始起雾   @param {number} o.fogEnd 多远全是雾
+     * @param {() => number} o.drawModels  画 3D 模型 (自己设置着色器和缓冲), 返回它用了几次 draw call
+     */
+    endFrame3D(o) {
+      this.quads = main.n + glowB.n + overB.n + overlayB.n;
+      if (lost) return;
+      drawCalls = 0;
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      if (glowB.n) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.viewport(0, 0, grw, grh);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        drawBatch(glowB, gw, gh);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+      gl.viewport(0, 0, rw, rh);
+      gl.clearColor(o.fogCol[0], o.fogCol[1], o.fogCol[2], 1);
+      gl.depthMask(true);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.depthMask(false);
+      // 地面上的东西
+      gl.useProgram(progPlane);
+      gl.uniformMatrix4fv(uPlaneVP, false, o.vp);
+      gl.uniform2f(uPlaneFogRange, o.fogStart, 1 / Math.max(1, o.fogEnd - o.fogStart));
+      gl.uniform3f(uPlaneFogCol, o.fogCol[0], o.fogCol[1], o.fogCol[2]);
+      gl.uniform4f(uPlaneMap, o.invS, o.mapX, o.mapY, 0);
+      drawBatch(main, 0, 0, uPlaneInvTex);
+      // 模型 (它会换着色器、缓冲和顶点格式; 画完把我们的换回来)
+      const modelCalls = o.drawModels();
+      gl.useProgram(progPlane);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+      gl.enableVertexAttribArray(0);
+      gl.enableVertexAttribArray(1);
+      gl.enableVertexAttribArray(2);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(false);
+      // 离地的平面: 弹体和特效
+      if (overB.n) {
+        if (o.depthOver) {
+          gl.enable(gl.DEPTH_TEST);
+          gl.depthFunc(gl.LEQUAL);
+        } else gl.disable(gl.DEPTH_TEST);
+        gl.uniform4f(uPlaneMap, o.invS, o.mapX, o.mapY, o.zOver);
+        drawBatch(overB, 0, 0, uPlaneInvTex);
+      }
+      gl.disable(gl.DEPTH_TEST);
+      // 屏幕坐标的东西 (伤害数字)
+      gl.useProgram(prog);
+      drawBatch(overlayB, fullW, fullH);
+      this.drawCalls = drawCalls + (modelCalls || 0);
+    },
+    /**
+     * 3D 画法的尺寸。各图层按"俯视的像素坐标"出四边形, 范围是 virtW × virtH (不是真的画布, 只是坐标范围)。
+     * @param {number} virtW @param {number} virtH
+     * @param {number} glowW 发光层的坐标范围 @param {number} glowH
+     * @param {number} glowRealW 发光层帧缓冲真正的像素 @param {number} glowRealH
+     * @param {number} canvasW 画布真正的像素 (= canvas.width) @param {number} canvasH
+     * @param {number} fW 画布满画质时的像素 ('overlay' 批次的坐标按它出) @param {number} fH
+     */
+    resize3D(virtW, virtH, glowW, glowH, glowRealW, glowRealH, canvasW, canvasH, fW, fH) {
+      pw = virtW;
+      ph = virtH;
+      rw = canvasW;
+      rh = canvasH;
+      fullW = fW;
+      fullH = fH;
+      if (glowW !== gw || glowH !== gh || glowRealW !== grw || glowRealH !== grh) {
+        gw = glowW;
+        gh = glowH;
+        grw = glowRealW;
+        grh = glowRealH;
+        if (!lost) makeFbo();
+      }
+    },
 
     /**
      * @param {number} w 主画面满画质的像素 (各图层的坐标按它出)   @param {number} h

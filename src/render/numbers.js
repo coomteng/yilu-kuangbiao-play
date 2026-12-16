@@ -241,7 +241,16 @@ export function createNumbers() {
         const set = sets[pass];
         for (let i = 0; i < MAX_NUMBERS; i++) {
           if (dur[i] === 0 || crit[i] !== pass) continue;
-          const sx = x[i] * S + offX, sy = y[i] * S + offY;
+          // 3D 画法: 位置由相机投影给 (v.project 把世界坐标写进 v.pt)
+          let sx, sy;
+          if (v.project) {
+            v.project(x[i], y[i]);
+            sx = v.pt[0];
+            sy = v.pt[1];
+          } else {
+            sx = x[i] * S + offX;
+            sy = y[i] * S + offY;
+          }
           if (sx < -60 || sx > pw + 60 || sy < -30 || sy > ph + 30) continue;
           const f = age[i] / dur[i];
           let sc = 1;

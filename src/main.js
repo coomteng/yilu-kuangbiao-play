@@ -7,6 +7,7 @@
 //   timescale=4     加速                         grant=ghostskull:5,thunder:3   开局给技能
 //   difficulty=easy 这次打开用这个难度 (easy / normal / hard), 不改存下来的设置
 //   renderer=2d     强制用 Canvas 2D 画 (默认: 能用 WebGL 就用 WebGL)          quality=0.6  固定画质, 不自动调
+//   renderer=3d     3D 画法 (原型): 斜视相机, 怪和车是 3D 模型。相机: pitch=45 (视线和地面的夹角, 度) fov=30 camw=640 (战车那一行的视野宽度) lead=0
 //   lang=de         这次打开用这种语言 (zh / en / de / fr / it), 不改存下来的设置; 不给就用上次选的, 再不然看浏览器语言
 //   stub=1          用 src/render/_stub 的假模拟 (画面自查 / 压力测试)          debug=1  显示帧率和渲染耗时
 import * as realCore from './core/index.js';
@@ -46,7 +47,7 @@ function parseParams() {
     seed: num('seed'), autoplay: flag('autoplay'), stage: num('stage'), coins: num('coins'),
     timescale: num('timescale'), grant, stub: flag('stub'), debug: flag('debug'), dpr: num('dpr'), q,
     difficulty: q.get('difficulty') || null, lang: q.get('lang') || null,
-    renderer: q.get('renderer') || null, quality: num('quality'), numbers: q.get('numbers') || null, carcache: q.get('carcache'), carfps: num('carfps'),
+    renderer: q.get('renderer') || null, pitch: num('pitch'), fov: num('fov'), camw: num('camw'), lead: num('lead'), quality: num('quality'), numbers: q.get('numbers') || null, carcache: q.get('carcache'), carfps: num('carfps'),
   };
 }
 
@@ -133,11 +134,14 @@ async function boot() {
     return Number.isFinite(n) ? Math.max(0, Math.min(32, n)) : 1;
   }
 
-  const renderer = createRenderer({ canvas, ENEMY_TYPES, backend: params.renderer === '2d' ? '2d' : 'auto' });
+  const renderer = createRenderer({
+    canvas, ENEMY_TYPES, backend: params.renderer === '2d' ? '2d' : params.renderer === '3d' ? '3d' : 'auto',
+    camera: { pitch: params.pitch ?? undefined, fov: params.fov ?? undefined, width: params.camw ?? undefined, lead: params.lead ?? undefined },
+  });
   if (params.numbers) renderer.setNumberMode(params.numbers);
   if (params.carcache !== null) renderer.setCarCache(params.carcache !== '0');
   if (params.carfps !== null) renderer.setCarFps(params.carfps);
-  const isGL = renderer.backend === 'webgl';
+  const isGL = renderer.backend !== '2d'; // 'webgl' 或 '3d'
   if (params.quality !== null) quality = Math.max(0.3, Math.min(1, params.quality));
   const bot = createAutoPlay();
 
@@ -442,7 +446,7 @@ async function boot() {
         fpsN = 0;
         fpsT = 0;
         const rs = renderer.stats;
-        const backendText = isGL ? t('debug.gl', { calls: rs.drawCalls, quads: rs.quads }) : 'Canvas 2D';
+        const backendText = (renderer.backend === '3d' ? `3D ${rs.triangles} tris  ` : '') + (isGL ? t('debug.gl', { calls: rs.drawCalls, quads: rs.quads }) : 'Canvas 2D');
         hud.setDebug([
           t('debug.line1', { fps: fps.toFixed(0), ms: fmtNum(rs.avgMs.toFixed(2)), q: fmtNum(quality.toFixed(2)), backend: backendText }),
           t('debug.line2', { a: rs.enemies, b: state.enemies.length, c: rs.projectiles, d: state.projectiles.length }),

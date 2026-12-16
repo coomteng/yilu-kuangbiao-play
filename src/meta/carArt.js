@@ -90,6 +90,11 @@ const LAYOUTS = Object.freeze([
   },
 ]);
 
+/** 某个阶级的车身布局 (3D 画法按它搭车的模型)。 @param {number} tier @returns {Layout} */
+export function carLayout(tier) {
+  return LAYOUTS[clampTier(tier) - 1];
+}
+
 /** 给别的模块查尺寸用 (例如碰撞半径、镜头)。 @param {number} tier */
 export function carSize(tier) {
   const L = LAYOUTS[clampTier(tier) - 1];

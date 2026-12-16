@@ -12,6 +12,8 @@ Controls: drag on the touchscreen or with the mouse to steer; WASD or arrow keys
 
 Difficulty: choose Easy / Normal / Hard at the bottom of the garage. Add `?debug=1` to the link to show the frame rate in the bottom-right corner.
 
+Experimental: add `?renderer=3d` for a work-in-progress 3D view (tilted camera, 3D enemies and car). It is a prototype: bosses, car parts and several effects are not modelled yet. Without the parameter the game is unchanged.
+
 This is a fan recreation of the gameplay of a Chinese mini-game, built from one advertisement screenshot and public descriptions. It is not the original game. All art is drawn procedurally and is original; it contains no assets from the original. The English, German, French and Italian texts were not reviewed by native speakers; corrections are welcome.
 
 ## 中文
@@ -22,7 +24,9 @@ This is a fan recreation of the gameplay of a Chinese mini-game, built from one 
 
 难度: 车库底部选 简单 / 普通 / 困难。语言: 车库右上角的按钮。链接后面加 `?debug=1` 会在右下角显示帧率和画法。
 
+试验: 链接后面加 `?renderer=3d` 是做到一半的 3D 画面 (斜视相机, 怪和车是 3D 模型)。只是原型: 首领、汽车部件和一部分特效还没做。不加这个参数时游戏和以前一样。
+
 ---
 
-这个仓库只放可运行的文件 (index.html 和 src/), 由源码仓库的提交 21b20f7 导出。
-This repository only holds the runnable files, exported from commit 21b20f7 of the source repository.
+这个仓库只放可运行的文件 (index.html 和 src/), 由源码仓库的提交 3a2d8d1 导出。
+This repository only holds the runnable files, exported from commit 3a2d8d1 of the source repository.
