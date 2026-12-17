@@ -10,6 +10,7 @@ import { drawCar, carShadowPath, CAR_SHADOW } from '../meta/carArt.js';
 import { createGL2D } from './gl2d.js';
 import { createCamera } from './camera3d.js';
 import { createModels3D } from './models3d.js';
+import { modelFor } from './enemyModels.js';
 import { parseColor } from './util.js';
 import { TAU, setSpriteScale, mulberry32, GLOW_DIV, fin, pos } from './util.js';
 import { createGround } from './ground.js';
@@ -35,8 +36,9 @@ const CAR_HALF = 152;
  * @param {'auto'|'webgl'|'2d'|'3d'} [o.backend] 'auto' (默认): 能用 WebGL 就用, 不能就用 Canvas 2D。
  *   '3d' (原型): 斜视的透视相机, 怪和车是 3D 模型, 其余图层贴在地面上; 设备不支持时退回 'webgl' 或 '2d'
  * @param {{pitch?: number, fov?: number, width?: number, lead?: number}} [o.camera] 3D 画法的相机 (见 camera3d.js)
+ * @param {any} [o.enemyModels] 3D 画法: 丧尸模型 (enemyModels.js 的 parseEnemyModels 的结果); 不给时怪是方块小人
  */
-export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBackend = 'auto', camera: cameraOpts }) {
+export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBackend = 'auto', camera: cameraOpts, enemyModels = null }) {
   let canvas = canvas0;
   /** @type {any} */
   let ctx = null;
@@ -50,7 +52,7 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
       backend = 'webgl';
       if (wantBackend === '3d') {
         try {
-          models = createModels3D(g.gl);
+          models = createModels3D(g.gl, enemyModels);
         } catch (err) {
           console.warn('3D init failed, using the 2D WebGL renderer:', err);
           models = null;
@@ -71,8 +73,12 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
   /** 3D: 各图层出坐标用的"俯视像素"范围 (不是真的画布); 2D: 就是画布 */
   let lw = 0, lh = 0;
   const fog = { start: 1e9, end: 2e9, color: [0, 0, 0] };
-  /** 原型量性能用的开关: 关掉影子 / 全部用面数少的模型 / 不摆腿 */
-  const x3d = { noshadow: false, low: false, noanim: false };
+  /**
+   * 3D 画法的开关 (量性能用)。noshadow / low (方块小人用面数少的) / noanim (不迈步) / blocks (怪画成方块小人, 不用丧尸模型) 默认都关。
+   * lod、shadow 默认 'auto': 画质被自动调低后 (设备吃力, 画布也小了), 小怪换成面数减半的模型 (< 0.75), 再低就不画影子 (< 0.5)。
+   * 也可以设成 true / false 强制开关。首领始终用面数多的模型。
+   */
+  const x3d = { noshadow: false, low: false, noanim: false, blocks: false, lod: /** @type {'auto'|boolean} */ ('auto'), shadow: /** @type {'auto'|boolean} */ ('auto') };
   const pt = [0, 0, 0];
   const ground = createGround();
   const particles = createParticles();
@@ -424,14 +430,15 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
   }
 
   // ------------------------------------------------------------ 3D 画法 (原型)
-  /** @type {Record<string, {main: number, accent: number}>} */
+  /** @type {Record<string, {main: number, accent: number, model: string, modelLo: string}>} */
   const tintCache = {};
   function tintOf(type) {
     let c = tintCache[type];
     if (!c) {
       const def = ENEMY_TYPES[type] || { color: '#4f8fe0', accent: '#2b5aa6' };
       const a = parseColor(def.color), b = parseColor(def.accent || def.color);
-      c = tintCache[type] = { main: (a[0] << 16) | (a[1] << 8) | a[2], accent: (b[0] << 16) | (b[1] << 8) | b[2] };
+      const model = modelFor(type, !!def.boss);
+      c = tintCache[type] = { main: (a[0] << 16) | (a[1] << 8) | a[2], accent: (b[0] << 16) | (b[1] << 8) | b[2], model, modelLo: models.hasModel(model + '_lo') ? model + '_lo' : model };
     }
     return c;
   }
@@ -442,6 +449,9 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
     // 视野是个梯形: 越远越宽
     const slope = (fp.farHalf - fp.nearHalf) / (fp.minY - fp.maxY);
     models.begin();
+    const zombies = models.hasEnemyModels && !x3d.blocks && !x3d.low;
+    const lod = x3d.lod === 'auto' ? quality < 0.75 : !!x3d.lod;
+    const shadows = !x3d.noshadow && (x3d.shadow === 'auto' ? quality >= 0.5 : !!x3d.shadow);
     const list = skip.enemies ? [] : state.enemies;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
@@ -456,8 +466,13 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
       const flash = e.hitFlash > 0 ? 200 : 0;
       // 走路的节奏: 小的快, 大的慢; 冻住时不动
       const swing = frozen || x3d.noanim ? 0 : Math.sin(t * (150 / (r + 8)) + e.id * 1.7) * 0.62;
-      models.addHumanoid(dx, dy, r, Math.atan2(p.y - e.y, p.x - e.x), swing, frozen ? 0x9fd8ff : c.main, frozen ? 0x7fb8e8 : c.accent, flash, x3d.low);
-      if (!x3d.noshadow) models.addShadow(dx, dy, r * 0.95, 78);
+      const ang = Math.atan2(p.y - e.y, p.x - e.x);
+      if (zombies) {
+        // 步子: 各只错开; 冻住或关了动作时停在各自的那一帧
+        const ph = (frozen || x3d.noanim ? 0 : t / models.period(c.model)) + e.id * 0.37;
+        models.addEnemy(lod ? c.modelLo : c.model, dx, dy, r, ang, ph, c.main, flash, frozen);
+      } else models.addHumanoid(dx, dy, r, ang, swing, frozen ? 0x9fd8ff : c.main, frozen ? 0x7fb8e8 : c.accent, flash, x3d.low);
+      if (shadows) models.addShadow(dx, dy, r * 0.95, 78);
     }
     if (!playerGone && !skip.player) {
       const blink = state.phase === 'playing' && p.invulnUntil > state.time && ((t * 22) | 0) & 1;
@@ -527,9 +542,12 @@ export function createRenderer({ canvas: canvas0, ENEMY_TYPES, backend: wantBack
     const p = state.player;
     let shx = 0, shy = 0;
     if (shakeAmp > 0.15) {
-      shx = (Math.random() * 2 - 1) * shakeAmp;
-      shy = (Math.random() * 2 - 1) * shakeAmp;
-      shakeAmp *= Math.exp(-9 * dt);
+      // 画面停住时 (暂停、三选一: dt = 0) 不抖: 震屏是按 dt 衰减的, 停住时不会衰减, 以前会一直抖到继续为止
+      if (dt > 0) {
+        shx = (Math.random() * 2 - 1) * shakeAmp;
+        shy = (Math.random() * 2 - 1) * shakeAmp;
+        shakeAmp *= Math.exp(-9 * dt);
+      }
     } else shakeAmp = 0;
     v.S = S;
     v.pw = lw;

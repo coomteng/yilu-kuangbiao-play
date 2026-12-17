@@ -1,0 +1,347 @@
+{
+ "version": 1,
+ "frames": 8,
+ "frameBytes": 10,
+ "bytes": 397308,
+ "sha256": "a25c321f75585409c5807c1a1bb8e3850e8e085cc1e8100a7458713887c6eb94",
+ "models": {
+  "walker": {
+   "vcount": 214,
+   "tris": 298,
+   "q": 2.338722,
+   "period": 1.15,
+   "height": 2.338,
+   "tint": false,
+   "source": "zombie_a",
+   "anim": "Walk",
+   "pos": [
+    0,
+    17120
+   ],
+   "col": [
+    17120,
+    856
+   ],
+   "idx": [
+    17976,
+    1788
+   ]
+  },
+  "runner": {
+   "vcount": 192,
+   "tris": 298,
+   "q": 2.828259,
+   "period": 0.55,
+   "height": 2.828,
+   "tint": false,
+   "source": "zombie_b",
+   "anim": "Run",
+   "pos": [
+    19764,
+    15360
+   ],
+   "col": [
+    35124,
+    768
+   ],
+   "idx": [
+    35892,
+    1788
+   ]
+  },
+  "brute": {
+   "vcount": 206,
+   "tris": 320,
+   "q": 2.712631,
+   "period": 1.5,
+   "height": 2.712,
+   "tint": false,
+   "source": "zombie_bigarm",
+   "anim": "Walk",
+   "pos": [
+    37680,
+    16480
+   ],
+   "col": [
+    54160,
+    824
+   ],
+   "idx": [
+    54984,
+    1920
+   ]
+  },
+  "spitter": {
+   "vcount": 175,
+   "tris": 299,
+   "q": 1.838927,
+   "period": 1.2,
+   "height": 1.839,
+   "tint": false,
+   "source": "zombie_half",
+   "anim": "Walk",
+   "pos": [
+    56904,
+    14000
+   ],
+   "col": [
+    70904,
+    700
+   ],
+   "idx": [
+    71604,
+    1794
+   ]
+  },
+  "exploder": {
+   "vcount": 214,
+   "tris": 298,
+   "q": 2.30366,
+   "period": 0.6,
+   "height": 2.303,
+   "tint": true,
+   "source": "zombie_a",
+   "anim": "Run",
+   "pos": [
+    73398,
+    17120
+   ],
+   "col": [
+    90518,
+    856
+   ],
+   "idx": [
+    91374,
+    1788
+   ]
+  },
+  "walker_lo": {
+   "vcount": 124,
+   "tris": 149,
+   "q": 2.278918,
+   "period": 1.15,
+   "height": 2.279,
+   "tint": false,
+   "source": "zombie_a",
+   "anim": "Walk",
+   "pos": [
+    93162,
+    9920
+   ],
+   "col": [
+    103082,
+    496
+   ],
+   "idx": [
+    103578,
+    894
+   ]
+  },
+  "runner_lo": {
+   "vcount": 118,
+   "tris": 149,
+   "q": 2.828433,
+   "period": 0.55,
+   "height": 2.828,
+   "tint": false,
+   "source": "zombie_b",
+   "anim": "Run",
+   "pos": [
+    104472,
+    9440
+   ],
+   "col": [
+    113912,
+    472
+   ],
+   "idx": [
+    114384,
+    894
+   ]
+  },
+  "brute_lo": {
+   "vcount": 130,
+   "tris": 160,
+   "q": 2.712631,
+   "period": 1.5,
+   "height": 2.712,
+   "tint": false,
+   "source": "zombie_bigarm",
+   "anim": "Walk",
+   "pos": [
+    115278,
+    10400
+   ],
+   "col": [
+    125678,
+    520
+   ],
+   "idx": [
+    126198,
+    960
+   ]
+  },
+  "spitter_lo": {
+   "vcount": 112,
+   "tris": 150,
+   "q": 1.828094,
+   "period": 1.2,
+   "height": 1.828,
+   "tint": false,
+   "source": "zombie_half",
+   "anim": "Walk",
+   "pos": [
+    127158,
+    8960
+   ],
+   "col": [
+    136118,
+    448
+   ],
+   "idx": [
+    136566,
+    900
+   ]
+  },
+  "exploder_lo": {
+   "vcount": 124,
+   "tris": 149,
+   "q": 2.259482,
+   "period": 0.6,
+   "height": 2.259,
+   "tint": true,
+   "source": "zombie_a",
+   "anim": "Run",
+   "pos": [
+    137466,
+    9920
+   ],
+   "col": [
+    147386,
+    496
+   ],
+   "idx": [
+    147882,
+    894
+   ]
+  },
+  "boss_arm": {
+   "vcount": 661,
+   "tris": 1200,
+   "q": 2.712631,
+   "period": 1.6,
+   "height": 2.712,
+   "tint": true,
+   "source": "zombie_bigarm",
+   "anim": "Walk",
+   "pos": [
+    148776,
+    52880
+   ],
+   "col": [
+    201656,
+    2644
+   ],
+   "idx": [
+    204300,
+    7200
+   ]
+  },
+  "boss_chubby": {
+   "vcount": 660,
+   "tris": 1199,
+   "q": 2.83659,
+   "period": 1.6,
+   "height": 2.836,
+   "tint": true,
+   "source": "zombie_b",
+   "anim": "Walk",
+   "pos": [
+    211500,
+    52800
+   ],
+   "col": [
+    264300,
+    2640
+   ],
+   "idx": [
+    266940,
+    7194
+   ]
+  },
+  "boss_basic": {
+   "vcount": 666,
+   "tris": 1199,
+   "q": 2.347248,
+   "period": 1.6,
+   "height": 2.347,
+   "tint": true,
+   "source": "zombie_a",
+   "anim": "Walk",
+   "pos": [
+    274134,
+    53280
+   ],
+   "col": [
+    327414,
+    2664
+   ],
+   "idx": [
+    330078,
+    7194
+   ]
+  },
+  "boss_rib": {
+   "vcount": 629,
+   "tris": 1200,
+   "q": 1.840732,
+   "period": 1.6,
+   "height": 1.841,
+   "tint": true,
+   "source": "zombie_half",
+   "anim": "Walk",
+   "pos": [
+    337272,
+    50320
+   ],
+   "col": [
+    387592,
+    2516
+   ],
+   "idx": [
+    390108,
+    7200
+   ]
+  }
+ },
+ "sources": {
+  "zombie_a": {
+   "title": "Zombie",
+   "author": "Quaternius",
+   "page": "https://poly.pizza/m/VlXjG0N8Eg",
+   "licence": "CC0 1.0",
+   "sha256": "3afd2837b117f264afd037a350759b96d6f837fc9b381cca35cf6796b4bab09d"
+  },
+  "zombie_b": {
+   "title": "Zombie",
+   "author": "Quaternius",
+   "page": "https://poly.pizza/m/22K0aSZkHV",
+   "licence": "CC-BY 3.0",
+   "sha256": "a56b9e79cdf979363977c8252bf2d870061fce36a86595e9d90631ecd8687a1f"
+  },
+  "zombie_bigarm": {
+   "title": "Big arm",
+   "author": "Quaternius",
+   "page": "https://poly.pizza/m/KaVJET0WHx",
+   "licence": "CC-BY 3.0",
+   "sha256": "537c50a6061235c5f7e75b618a9571388c0af533ce9ef64ae5d17511fdbb19b4"
+  },
+  "zombie_half": {
+   "title": "Zombie half",
+   "author": "Quaternius",
+   "page": "https://poly.pizza/m/Htcsn9OrXJ",
+   "licence": "CC-BY 3.0",
+   "sha256": "e78d4dbd37c87c305ae6eaa99b2c483d4045863d975ee0edc1a43a4dca4b3583"
+  }
+ }
+}

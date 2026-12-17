@@ -281,6 +281,7 @@ export default {
   "garage.reset": "重置存档",
   "garage.resetConfirm": "再点一次, 确认清空存档",
   "garage.lang": "语言",
+  "garage.credits": "3D 怪物模型改自 Quaternius 的 Zombie Apocalypse Kit (CC BY 3.0 / CC0)",
 
   // ---- 战斗界面
   "hud.level": "等级",

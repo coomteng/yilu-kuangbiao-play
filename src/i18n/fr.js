@@ -282,6 +282,7 @@ export default {
   "garage.reset": "Effacer la sauvegarde",
   "garage.resetConfirm": "Touche encore pour effacer ta sauvegarde",
   "garage.lang": "Langue",
+  "garage.credits": "Modèles 3D des ennemis adaptés du Zombie Apocalypse Kit de Quaternius (CC BY 3.0 / CC0)",
 
   // ---- 战斗界面
   "hud.level": "NIV",

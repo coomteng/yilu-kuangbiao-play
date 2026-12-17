@@ -282,6 +282,7 @@ export default {
   "garage.reset": "Spielstand löschen",
   "garage.resetConfirm": "Nochmal tippen, um deinen Spielstand zu löschen",
   "garage.lang": "Sprache",
+  "garage.credits": "3D-Gegnermodelle nach dem Zombie Apocalypse Kit von Quaternius (CC BY 3.0 / CC0)",
 
   // ---- 战斗界面
   "hud.level": "ST",

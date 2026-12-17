@@ -6,6 +6,7 @@
  * 一帧的用法:
  *   m.begin()
  *   m.addHumanoid(x, y, scale, angle, swing, mainRGB, accentRGB, flash, low)   x、y 是相对相机目标点的世界坐标
+ *   m.addEnemy(key, x, y, scale, angle, phase, mainRGB, flash, frozen)          现成的丧尸模型 (enemyModels.js), 有模型数据时才能用
  *   m.addShadow(x, y, radius, alpha)
  *   m.setCar(tier, x, y, angle, alpha)
  *   m.draw(vp, fog)        在 gl2d 的 endFrame3D 里调用; 返回 draw call 的次数
@@ -14,6 +15,25 @@ import { VERT_BYTES, buildHumanoid, buildHumanoidLow, buildShadowDisc, buildCar 
 import { carLayout } from '../meta/carArt.js';
 
 const INST_BYTES = 40;
+
+// 丧尸模型: 走路循环按帧存着顶点位置, 一批实例画"第 k 帧和第 k + 1 帧之间" (iPos.w = 两帧之间的比例)。
+// 位置是量化过的 (int16, 乘 uQ 还原), 法线取第 k 帧的。iAccent 在这里是"盖上去的颜色": rgb = 颜色, a = 盖多少 (冻住时盖一层冰蓝)。
+const VS_FRAMES = `
+attribute vec3 aP0; attribute vec3 aN0; attribute vec3 aP1; attribute vec4 aCol;
+attribute vec4 iPos; attribute vec4 iRot; attribute vec4 iMain; attribute vec4 iAccent;
+uniform mat4 uVP; uniform vec3 uLight; uniform vec2 uFogRange; uniform float uQ;
+varying lowp vec4 vCol; varying mediump float vFog;
+void main() {
+  vec3 p = mix(aP0, aP1, iPos.w) * uQ; vec3 n = aN0;
+  vec3 w = vec3((p.x * iRot.x - p.y * iRot.y) * iPos.z + iPos.x, (p.x * iRot.y + p.y * iRot.x) * iPos.z + iPos.y, p.z * iPos.z);
+  vec3 wn = vec3(n.x * iRot.x - n.y * iRot.y, n.x * iRot.y + n.y * iRot.x, n.z);
+  gl_Position = uVP * vec4(w, 1.0);
+  vec3 tint = aCol.a < 0.25 ? vec3(1.0) : iMain.rgb;
+  float lit = 0.52 + 0.58 * max(dot(wn, uLight), 0.0) + 0.1 * wn.z;
+  vec3 c = mix(mix(aCol.rgb * tint, iAccent.rgb, iAccent.a) * lit, vec3(1.0), iMain.a);
+  vFog = clamp((gl_Position.w - uFogRange.x) * uFogRange.y, 0.0, 1.0);
+  vCol = vec4(c, 1.0);
+}`;
 
 const VS = `
 attribute vec3 aPos; attribute vec3 aNrm; attribute vec2 aAnim; attribute vec4 aCol;
@@ -46,9 +66,10 @@ void main() { gl_FragColor = vec4(mix(vCol.rgb, uFogCol, vFog) * vCol.a, vCol.a)
 
 /**
  * @param {WebGLRenderingContext} gl
+ * @param {{frames: number, models: Record<string, any>}|null} [enemyModels] parseEnemyModels() 的结果; 没有时怪只能画成方块小人
  * @returns {any|null}
  */
-export function createModels3D(gl) {
+export function createModels3D(gl, enemyModels = null) {
   const ext = gl.getExtension('ANGLE_instanced_arrays');
   if (!ext) return null;
 
@@ -109,6 +130,35 @@ export function createModels3D(gl) {
   /** @type {Record<number, any>} */
   const cars = {};
   const iHuman = makeInstances(640), iHumanLow = makeInstances(640), iShadow = makeInstances(640), iCar = makeInstances(1);
+
+  // 丧尸模型: 每个模型按"现在走到第几帧"分桶, 一桶一次 draw call
+  /** @type {Record<string, any>} */
+  const zm = {};
+  let progF = null, uF = null, zCount = 0;
+  if (enemyModels) {
+    progF = /** @type {WebGLProgram} */ (gl.createProgram());
+    gl.attachShader(progF, sh(gl.VERTEX_SHADER, VS_FRAMES));
+    gl.attachShader(progF, sh(gl.FRAGMENT_SHADER, FS));
+    ['aP0', 'aN0', 'aP1', 'aCol', 'iPos', 'iRot', 'iMain', 'iAccent'].forEach((name, i) => gl.bindAttribLocation(progF, i, name));
+    gl.linkProgram(progF);
+    if (!gl.getProgramParameter(progF, gl.LINK_STATUS)) throw new Error('3d enemy shader link failed: ' + gl.getProgramInfoLog(progF));
+    uF = {
+      vp: gl.getUniformLocation(progF, 'uVP'), light: gl.getUniformLocation(progF, 'uLight'), q: gl.getUniformLocation(progF, 'uQ'),
+      fogRange: gl.getUniformLocation(progF, 'uFogRange'), fogCol: gl.getUniformLocation(progF, 'uFogCol'),
+    };
+    const F = enemyModels.frames;
+    for (const key of Object.keys(enemyModels.models)) {
+      const m = enemyModels.models[key];
+      const pos = gl.createBuffer(), col = gl.createBuffer(), ibo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, pos);
+      gl.bufferData(gl.ARRAY_BUFFER, m.pos, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, col);
+      gl.bufferData(gl.ARRAY_BUFFER, m.col, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+      zm[key] = { pos, col, ibo, count: m.idx.length, triangles: m.tris, vcount: m.vcount, q: m.q, period: m.period, frames: F, buckets: Array.from({ length: F }, () => makeInstances(32)) };
+    }
+  }
   let carTier = 0;
   // 光从左前上方来 (世界坐标: x 向右, y 朝着看的人, z 向上)
   const L = [-0.42, 0.46, 0.78];
@@ -139,6 +189,27 @@ export function createModels3D(gl) {
       iHumanLow.n = 0;
       iShadow.n = 0;
       iCar.n = 0;
+      zCount = 0;
+      for (const k in zm) for (const b of zm[k].buckets) b.n = 0;
+    },
+    /** 有没有丧尸模型可用 */
+    hasEnemyModels: !!enemyModels,
+    /** @param {string} key */
+    hasModel: (key) => !!zm[key],
+    /** 模型 key 一个走路循环的时长 (秒) @param {string} key */
+    period(key) {
+      return zm[key].period;
+    },
+    /**
+     * 一只丧尸。key = enemyModels.js 的模型名。phase 0..1 = 走路循环走到哪儿。
+     * @param {number} main 0xRRGGBB 怪的主色 (只有染色的模型用它) @param {number} flash 0..255 被打中时的闪白 @param {boolean} frozen 冻住: 盖一层冰蓝
+     */
+    addEnemy(key, x, y, scale, angle, phase, main, flash, frozen) {
+      const m = zm[key];
+      const f = (phase - Math.floor(phase)) * m.frames, k = Math.min(m.frames - 1, f | 0), b = m.buckets[k];
+      put(b, x, y, scale, angle, 0, main, 0x9fd8ff, flash, frozen ? 185 : 0);
+      b.f[(b.n - 1) * 10 + 3] = f - k;
+      zCount++;
     },
     /**
      * @param {number} swing 腿和胳膊这一刻摆到的角度 (弧度)
@@ -159,8 +230,9 @@ export function createModels3D(gl) {
       iCar.n = 0;
       put(iCar, x, y, 1, angle, 0, 0xffffff, 0xffffff, 0, alpha);
     },
+    /** 这一帧交来的怪的只数 (方块小人 + 丧尸模型) */
     get humanoids() {
-      return iHuman.n + iHumanLow.n;
+      return iHuman.n + iHumanLow.n + zCount;
     },
     /**
      * @param {Float32Array} vp
@@ -204,6 +276,43 @@ export function createModels3D(gl) {
         bind(humanoidLow, iHumanLow);
         calls++;
         tris += humanoidLow.triangles * iHumanLow.n;
+      }
+      if (progF && zCount) {
+        gl.useProgram(progF);
+        gl.uniformMatrix4fv(uF.vp, false, vp);
+        gl.uniform3f(uF.light, light[0], light[1], light[2]);
+        gl.uniform2f(uF.fogRange, fog.start, 1 / Math.max(1, fog.end - fog.start));
+        gl.uniform3f(uF.fogCol, fog.color[0], fog.color[1], fog.color[2]);
+        for (const key in zm) {
+          const m = zm[key], frameBytes = m.vcount * 10;
+          let bound = false;
+          for (let k = 0; k < m.frames; k++) {
+            const inst = m.buckets[k];
+            if (!inst.n) continue;
+            if (!bound) {
+              bound = true;
+              gl.uniform1f(uF.q, m.q);
+              gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ibo);
+              gl.bindBuffer(gl.ARRAY_BUFFER, m.col);
+              gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 4, 0);
+            }
+            const k1 = (k + 1) % m.frames;
+            gl.bindBuffer(gl.ARRAY_BUFFER, m.pos);
+            gl.vertexAttribPointer(0, 3, gl.SHORT, true, 10, k * frameBytes);
+            gl.vertexAttribPointer(1, 3, gl.BYTE, true, 10, k * frameBytes + 6);
+            gl.vertexAttribPointer(2, 3, gl.SHORT, true, 10, k1 * frameBytes);
+            gl.bindBuffer(gl.ARRAY_BUFFER, inst.glbuf);
+            gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(inst.buf, 0, inst.n * INST_BYTES), gl.STREAM_DRAW);
+            gl.vertexAttribPointer(4, 4, gl.FLOAT, false, INST_BYTES, 0);
+            gl.vertexAttribPointer(5, 4, gl.FLOAT, false, INST_BYTES, 16);
+            gl.vertexAttribPointer(6, 4, gl.UNSIGNED_BYTE, true, INST_BYTES, 32);
+            gl.vertexAttribPointer(7, 4, gl.UNSIGNED_BYTE, true, INST_BYTES, 36);
+            ext.drawElementsInstancedANGLE(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0, inst.n);
+            calls++;
+            tris += m.triangles * inst.n;
+          }
+        }
+        gl.useProgram(prog);
       }
       if (iCar.n && cars[carTier]) {
         const blink = iCar.u[INST_BYTES - 1] < 255;

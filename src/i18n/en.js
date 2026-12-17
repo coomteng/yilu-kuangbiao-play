@@ -282,6 +282,7 @@ export default {
   "garage.reset": "Reset save",
   "garage.resetConfirm": "Tap again to wipe your save",
   "garage.lang": "Language",
+  "garage.credits": "3D enemy models adapted from the Zombie Apocalypse Kit by Quaternius (CC BY 3.0 / CC0)",
 
   // ---- battle screen
   "hud.level": "LV",

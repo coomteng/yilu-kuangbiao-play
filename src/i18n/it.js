@@ -282,6 +282,7 @@ export default {
   "garage.reset": "Cancella salvataggio",
   "garage.resetConfirm": "Tocca ancora per cancellare il tuo salvataggio",
   "garage.lang": "Lingua",
+  "garage.credits": "Modelli 3D dei nemici adattati dallo Zombie Apocalypse Kit di Quaternius (CC BY 3.0 / CC0)",
 
   // ---- 战斗界面
   "hud.level": "LIV",

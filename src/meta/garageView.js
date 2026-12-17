@@ -155,6 +155,7 @@ const CSS = `
 .gar-foot{margin:12px 0 10px;font-size:11px;color:#6f7680;text-align:center}
 .gar-reset{text-decoration:underline;color:#6f7680 !important;margin-left:10px;font-size:11px !important}
 .gar-reset.gar-arm{color:var(--gar-bad) !important}
+.gar-credits{margin-top:6px;font-size:10px;line-height:1.35;color:#5d646e}
 
 .gar-dock{position:relative;flex:none;z-index:8;padding:8px 0 calc(10px + env(safe-area-inset-bottom,0px));
   background:#0c0d10;border-top:1px solid #3a3020;box-shadow:0 -8px 14px rgba(0,0,0,.55)}
@@ -503,6 +504,10 @@ export function mountGarage(rootEl, meta, opts = {}) {
   resetBtn.type = 'button';
   foot.appendChild(record);
   foot.appendChild(resetBtn);
+  // 署名 (SPEC M17): 3D 画法里怪的模型是别人的作品, 其中几个要求署名
+  const credits = el('div', 'gar-credits', t('garage.credits'));
+  credits.dataset.testid = 'credits';
+  foot.appendChild(credits);
   col.appendChild(foot);
 
   // 底部: 选关 + 出发
